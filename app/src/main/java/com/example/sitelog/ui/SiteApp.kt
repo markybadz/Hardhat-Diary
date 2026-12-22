@@ -44,6 +44,8 @@ sealed interface Screen {
     data class IssueEdit(val projectId: Long, val id: Long) : Screen
     data class PmEdit(val projectId: Long, val id: Long) : Screen
     data class InspEdit(val projectId: Long, val id: Long) : Screen
+    data class MinutesEdit(val projectId: Long, val id: Long) : Screen
+    data class ItemEdit(val projectId: Long, val meetingId: Long, val id: Long) : Screen
 }
 
 @Composable
@@ -55,17 +57,25 @@ fun SiteApp(vm: SiteViewModel = viewModel()) {
             is Screen.IssueEdit -> Screen.Home(s.projectId)
             is Screen.PmEdit -> Screen.Home(s.projectId)
             is Screen.InspEdit -> Screen.Home(s.projectId)
+            is Screen.MinutesEdit -> Screen.Home(s.projectId)
+            is Screen.ItemEdit -> Screen.MinutesEdit(s.projectId, s.meetingId)
             else -> Screen.Projects
         }
     }
+    // Kept here so that coming back from a detail screen returns to the same tab.
+    var homeTab by rememberSaveable { mutableIntStateOf(0) }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().navigationBarsPadding().imePadding()) {
             when (val s = screen) {
-                Screen.Projects -> ProjectsScreen(vm, openGuide = { screen = Screen.Guide }) { screen = Screen.Home(it) }
+                Screen.Projects -> ProjectsScreen(vm, openGuide = { screen = Screen.Guide }) { homeTab = 0; screen = Screen.Home(it) }
                 Screen.Guide -> GuideScreen(onBack = { screen = Screen.Projects })
                 is Screen.Home -> HomeScreen(vm, s.projectId, onBack = { screen = Screen.Projects },
                     openEntry = { screen = Screen.Entry(s.projectId, it) }, openIssue = { screen = Screen.IssueEdit(s.projectId, it) },
-                    openPm = { screen = Screen.PmEdit(s.projectId, it) }, openInspection = { screen = Screen.InspEdit(s.projectId, it) })
+                    openPm = { screen = Screen.PmEdit(s.projectId, it) }, openInspection = { screen = Screen.InspEdit(s.projectId, it) },
+                    openMeeting = { screen = Screen.MinutesEdit(s.projectId, it) }, openAction = { m, i -> screen = Screen.ItemEdit(s.projectId, m, i) },
+                    tab = homeTab, onTab = { homeTab = it })
+                is Screen.MinutesEdit -> MinutesScreen(vm, s.projectId, s.id, openItem = { screen = Screen.ItemEdit(s.projectId, s.id, it) }) { screen = Screen.Home(s.projectId) }
+                is Screen.ItemEdit -> MeetingItemScreen(vm, s.projectId, s.id) { screen = Screen.MinutesEdit(s.projectId, s.meetingId) }
                 is Screen.PmEdit -> PmScreen(vm, s.projectId, s.id) { screen = Screen.Home(s.projectId) }
                 is Screen.InspEdit -> InspectionScreen(vm, s.projectId, s.id) { screen = Screen.Home(s.projectId) }
                 is Screen.Entry -> EntryScreen(vm, s.projectId, s.id) { screen = Screen.Home(s.projectId) }
@@ -80,6 +90,8 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
         when (s) {
             Screen.Projects -> "p"
             Screen.Guide -> "g"
+            is Screen.MinutesEdit -> "o:${s.projectId}:${s.id}"
+            is Screen.ItemEdit -> "a:${s.projectId}:${s.meetingId}:${s.id}"
             is Screen.Home -> "h:${s.projectId}"
             is Screen.Entry -> "e:${s.projectId}:${s.id}"
             is Screen.IssueEdit -> "i:${s.projectId}:${s.id}"
@@ -92,6 +104,8 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
         val p = str.split(":")
         when (p[0]) {
             "g" -> Screen.Guide
+            "o" -> Screen.MinutesEdit(p[1].toLong(), p[2].toLong())
+            "a" -> Screen.ItemEdit(p[1].toLong(), p[2].toLong(), p[3].toLong())
             "h" -> Screen.Home(p[1].toLong())
             "e" -> Screen.Entry(p[1].toLong(), p[2].toLong())
             "i" -> Screen.IssueEdit(p[1].toLong(), p[2].toLong())
@@ -186,7 +200,8 @@ fun ColumnScope.ProjectsScreen(vm: SiteViewModel, openGuide: () -> Unit, open: (
 }
 
 @Composable
-fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, openEntry: (Long) -> Unit, openIssue: (Long) -> Unit, openPm: (Long) -> Unit, openInspection: (Long) -> Unit) {
+fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, openEntry: (Long) -> Unit, openIssue: (Long) -> Unit, openPm: (Long) -> Unit, openInspection: (Long) -> Unit,
+    openMeeting: (Long) -> Unit, openAction: (Long, Long) -> Unit, tab: Int, onTab: (Int) -> Unit) {
     val ctx = LocalContext.current
     val project by vm.dao.projectFlow(pid).collectAsStateWithLifecycle(null)
     val entries by vm.dao.diary(pid).collectAsStateWithLifecycle(emptyList())
@@ -197,20 +212,21 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
     val inspections by vm.dao.inspections(pid).collectAsStateWithLifecycle(emptyList())
     val allItems by vm.dao.allItems(pid).collectAsStateWithLifecycle(emptyList())
     val raci by vm.dao.raciRows(pid).collectAsStateWithLifecycle(emptyList())
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val meetings by vm.dao.meetings(pid).collectAsStateWithLifecycle(emptyList())
+    val meetingItems by vm.dao.projectMeetingItems(pid).collectAsStateWithLifecycle(emptyList())
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editProject by remember { mutableStateOf(false) }
     var printAfter by rememberSaveable { mutableStateOf(false) }
     var photosTick by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Report")
+    val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report")
 
     Bar(project?.name ?: "", onBack, actions = {
         BarButton("Edit") { editProject = true }
         BarButton("Delete") { confirmDelete = true }
     })
     ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
-        tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+        tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { onTab(i) }, text = { Text(t) }) }
     }
     Box(Modifier.fillMaxWidth().weight(1f)) {
         when (tab) {
@@ -271,6 +287,15 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
             4, 5, 6 -> PmList(vm, pid, listOf("RFI", "RISK", "CHANGE")[tab - 4], pm, openPm)
             7 -> MilestonesTab(vm, pid, milestones)
             8 -> project?.let { RaciTab(vm, it, raci) }
+            9 -> MinutesTab(vm, pid, meetings, openMeeting)
+            10 -> TrackerTab(vm.today(), issues, pm, milestones, meetingItems) { row ->
+                when (row.kind) {
+                    "Action" -> openAction(row.parentId, row.id)
+                    "Issue" -> openIssue(row.id)
+                    "Milestone" -> onTab(7)
+                    else -> openPm(row.id)
+                }
+            }
             else -> Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("PDF site report", style = MaterialTheme.typography.titleMedium)
                 Text("Cover with key figures, progress bars, diary and inspection photos with their dates, issues with any 5 Whys and fishbone analysis, the RFI, risk and change registers, and the RACI matrix. ${entries.size} diary entries, ${issues.size} issues.")

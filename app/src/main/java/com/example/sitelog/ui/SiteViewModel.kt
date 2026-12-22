@@ -17,7 +17,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class SiteViewModel(app: Application) : AndroidViewModel(app) {
-    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
     val store = SiteStore(db)
     val dao: SiteDao = db.dao()
     /** Serialises editor writes so an older save can never land after a newer one. */
@@ -72,6 +72,29 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
             dao.update(p.copy(raciRoles = Raci.rolesCsv(Raci.starterRoles)))
             Raci.starterRows.forEachIndexed { i, (a, c) -> dao.insert(RaciRow(projectId = projectId, activity = a, cells = c, sort = i)) }
         }
+    }
+
+    fun newMeeting(projectId: Long, onDone: (Long) -> Unit) = viewModelScope.launch { onDone(store.newMeeting(projectId, today())) }
+    fun saveMeeting(m: Meeting) = viewModelScope.launch { writeLock.withLock { dao.update(m) } }
+    fun deleteMeeting(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { deleteFiles(store.deleteMeeting(id)) } }
+    fun addMeetingItem(meetingId: Long, sub: Boolean, onDone: (Long) -> Unit) = viewModelScope.launch {
+        val sort = (dao.meetingItemsOnce(meetingId).maxOfOrNull { it.sort } ?: -1) + 1
+        onDone(dao.insert(MeetingItem(meetingId = meetingId, sort = sort, sub = sub)))
+    }
+    fun saveMeetingItem(i: MeetingItem) = viewModelScope.launch { writeLock.withLock { dao.meetingItem(i.id)?.let { dao.update(i.copy(sort = it.sort)) } } }
+    fun moveMeetingItem(meetingId: Long, id: Long, by: Int) = viewModelScope.launch {
+        db.withTransaction {
+            val list = dao.meetingItemsOnce(meetingId).toMutableList()
+            val from = list.indexOfFirst { it.id == id }
+            val to = from + by
+            if (from < 0 || to !in list.indices) return@withTransaction
+            list.add(to, list.removeAt(from))
+            list.forEachIndexed { n, i -> if (i.sort != n) dao.update(i.copy(sort = n)) }
+        }
+    }
+    fun deleteMeetingItem(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { deleteFiles(store.deleteMeetingItem(id)) } }
+    fun buildMinutes(meetingId: Long, onDone: (Result<File>) -> Unit) = viewModelScope.launch {
+        onDone(runCatching { withContext(Dispatchers.IO) { com.example.sitelog.pdf.MinutesPdf.build(getApplication(), dao, meetingId) } })
     }
 
     fun newInspection(projectId: Long, pack: String, onDone: (Long) -> Unit) = viewModelScope.launch { onDone(store.newInspection(projectId, pack, today())) }

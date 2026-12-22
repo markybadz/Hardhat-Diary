@@ -16,8 +16,8 @@ android {
         applicationId = "com.hardhatdiary.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.4.3"
+        versionCode = 9
+        versionName = "0.5.0"
     }
 
     // Release signing: put keystore.properties (storeFile, storePassword, keyAlias, keyPassword) in the

@@ -36,6 +36,8 @@ PROJECT REGISTERS
 - RFIs, risks (probability times impact), change log and milestone progress
 - A live overview calculated from your own records
 - RACI responsibility matrix
+- Ready-made minutes of meeting with PDF export
+- Tracker of every open action, issue, RFI, change, risk and milestone
 - Short built-in project management guidelines
 
 PDF REPORTS AND BACKUP

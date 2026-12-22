@@ -90,3 +90,12 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_raci_rows_projectId` ON `raci_rows` (`projectId`)")
     }
 }
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `meetings` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, `committee` TEXT NOT NULL, `title` TEXT NOT NULL, `number` TEXT NOT NULL, `subject` TEXT NOT NULL, `date` TEXT NOT NULL, `startTime` TEXT NOT NULL, `endTime` TEXT NOT NULL, `venue` TEXT NOT NULL, `materials` TEXT NOT NULL, `attendees` TEXT NOT NULL, `preparedBy` TEXT NOT NULL, `reviewedBy` TEXT NOT NULL, `approvedBy` TEXT NOT NULL, FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_meetings_projectId` ON `meetings` (`projectId`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `meeting_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `meetingId` INTEGER NOT NULL, `sort` INTEGER NOT NULL, `sub` INTEGER NOT NULL, `title` TEXT NOT NULL, `particulars` TEXT NOT NULL, `responsible` TEXT NOT NULL, `dueDate` TEXT NOT NULL, `done` INTEGER NOT NULL, FOREIGN KEY(`meetingId`) REFERENCES `meetings`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_meeting_items_meetingId` ON `meeting_items` (`meetingId`)")
+    }
+}
