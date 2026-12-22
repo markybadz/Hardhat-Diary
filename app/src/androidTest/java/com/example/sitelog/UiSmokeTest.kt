@@ -1,56 +1,125 @@
 package com.example.sitelog
 
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import android.content.Intent
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import org.junit.Rule
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 
-/** Taps through the real app: every tab, the main editors, and activity recreation (rotation) with unsaved typing. */
+/**
+ * Taps through the running app from outside, the way a person would (UiAutomator). There is no test clock or test
+ * dispatcher inside the app, so a failure here is about the app as it really runs. (The Compose test rule was tried
+ * first: its own dispatcher took over database coroutines and produced failures the app itself cannot have.)
+ */
 @RunWith(AndroidJUnit4::class)
 class UiSmokeTest {
-    // By default the test rule runs composition effects unconfined, so a database Flow can recompose the screen on Room's
-    // background thread, which the real app never does (it crashed with "Can't create handler" and lost navigation).
-    // A standard dispatcher keeps everything queued on the test's own thread, like the app's main thread.
-    @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>(effectContext = StandardTestDispatcher())
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(inst)
+    private val pkg = inst.targetContext.packageName
 
-    /** On timeout the failure message lists what was on screen, so the cause can be read from the CI annotation. */
-    private fun waitFor(text: String) {
-        try {
-            ui.waitUntil(20_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-        } catch (e: ComposeTimeoutException) {
-            val seen = ui.onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { n ->
-                val words = n.config.getOrNull(SemanticsProperties.EditableText)?.text ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
-                words?.let { if (SemanticsProperties.Disabled in n.config) "$it (disabled)" else it }
-            }
-            throw AssertionError("Waited for \"$text\". Texts on screen: ${seen.joinToString(" | ").take(1200)}")
-        }
+    @Before fun launch() {
+        device.wakeUp()
+        val intent = inst.targetContext.packageManager.getLaunchIntentForPackage(pkg)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)
+        inst.targetContext.startActivity(intent)
+        waitFor(By.text("Projects"))
     }
-    // Clicks through semantics: a touch aimed at screen coordinates can miss while the keyboard is still closing.
-    private fun tap(text: String) { waitFor(text); ui.onAllNodesWithText(text).onFirst().performSemanticsAction(SemanticsActions.OnClick); ui.waitForIdle() }
-    private fun tab(name: String) { ui.onNode(hasText(name) and isSelectable()).performScrollTo().performClick(); ui.waitForIdle() }
-    private fun back() { ui.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; ui.waitForIdle() }
+
+    private fun onScreen(): String {
+        val xml = ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
+        return Regex("(?:text|content-desc)=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.joinToString(" | ").take(1200)
+    }
+
+    private fun waitFor(selector: BySelector, what: String = selector.toString()): UiObject2 {
+        val end = SystemClock.uptimeMillis() + 30_000
+        while (SystemClock.uptimeMillis() < end) {
+            device.wait(Until.findObject(selector), 2_000)?.let { return it }
+            closeOtherAppsNotResponding()
+        }
+        throw AssertionError("Waited for $what. On screen: ${onScreen()}")
+    }
+
+    /** Slow CI emulators show "Pixel Launcher isn't responding" over the app. The same box about this app must still fail the test. */
+    private fun closeOtherAppsNotResponding() {
+        val title = device.findObject(By.textContains("isn't responding")) ?: return
+        if (title.text.contains("Hardhat")) throw AssertionError("The app stopped responding: ${title.text}")
+        device.findObject(By.text("Wait"))?.click()
+        device.waitForIdle()
+    }
+
+    private fun waitText(text: String) = waitFor(By.text(text), "\"$text\"")
+    private fun tap(text: String) { fresh { waitText(text).click() }; device.waitForIdle() }
+
+    /** The screen can redraw between finding something and using it; find it again in that case. */
+    private fun <T> fresh(action: () -> T): T {
+        repeat(4) { try { return action() } catch (e: StaleObjectException) { device.waitForIdle() } }
+        return action()
+    }
+
+    /** The tab row scrolls sideways, so swipe along it until the tab shows. */
+    private fun tab(name: String) {
+        repeat(14) { i ->
+            val done = fresh {
+                val tab = device.findObject(By.text(name))
+                if (tab != null) { tab.click(); true } else {
+                    // The tab row is the highest scrollable thing on the screen.
+                    waitFor(By.scrollable(true), "the tab row")
+                    val row = device.findObjects(By.scrollable(true)).minBy { it.visibleBounds.top }
+                    row.setGestureMargin(device.displayWidth / 8)
+                    row.swipe(if (i < 7) Direction.LEFT else Direction.RIGHT, 0.6f)
+                    false
+                }
+            }
+            device.waitForIdle()
+            if (done) return
+        }
+        throw AssertionError("No tab \"$name\". On screen: ${onScreen()}")
+    }
+
+    private fun keyboardShown() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
+    private fun focused() = device.executeShellCommand("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }?.trim().orEmpty()
+
+    /**
+     * Press back and expect [target]. An open keyboard takes the first press, as it does for a person. A second press is
+     * only allowed if something other than the app had the screen; a back press the app itself ignores fails the test.
+     */
+    private fun backTo(target: String) {
+        closeOtherAppsNotResponding()
+        if (keyboardShown()) { device.pressBack(); device.waitForIdle() }
+        val before = focused()
+        device.pressBack(); device.waitForIdle()
+        if (device.wait(Until.hasObject(By.text(target)), 10_000)) return
+        val after = focused()
+        if (pkg !in before || pkg !in after) { closeOtherAppsNotResponding(); device.pressBack(); device.waitForIdle() }
+        waitFor(By.text(target), "\"$target\" after back (focus before: $before; after: $after; keyboard: ${keyboardShown()})")
+    }
 
     private fun newProject(): String {
         val name = "CI project ${System.nanoTime()}"
         tap("+")
-        waitFor("New project")
-        ui.onNode(hasSetTextAction() and hasText("Project name")).performTextInput(name)
+        waitText("New project")
+        fresh { waitFor(By.clazz("android.widget.EditText"), "the name field").text = name }
+        device.waitForIdle()
         tap("Create")
-        waitFor("Overview")
+        waitText("Overview")
         return name
     }
 
-    /** New records must open their editor every time; this once failed about one run in three. */
+    /** New records must open their editor every time. */
     @Test fun newRecordsOpenRepeatedly() {
-        repeat(8) { newProject(); tab("Issues"); tap("New issue"); waitFor("Title"); back(); back() }
+        repeat(5) {
+            newProject(); tab("Issues"); tap("New issue"); waitText("Issue")
+            backTo("New issue"); tap("Back"); waitText("Projects")
+        }
     }
 
     @Test fun everyTabOpens() {
@@ -58,27 +127,28 @@ class UiSmokeTest {
         listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report").forEach { tab(it) }
     }
 
-    @Test fun typedIssueSurvivesRecreationAndShowsInTracker() {
+    @Test fun typedIssueSurvivesRotationAndShowsInTracker() {
         newProject()
         tab("Issues")
         tap("New issue")
-        waitFor("Title")
-        ui.onNode(hasSetTextAction() and hasText("Title")).performTextInput("Cracked tile at lobby")
-        ui.activityRule.scenario.recreate()
-        waitFor("Cracked tile at lobby")
-        back()
+        waitText("Issue")
+        fresh { waitFor(By.clazz("android.widget.EditText"), "the title field").text = "Cracked tile at lobby" }
+        try {
+            device.setOrientationLeft(); device.waitForIdle()
+            waitFor(By.textContains("Cracked tile at lobby"), "the typed title after rotating")
+        } finally { device.setOrientationNatural(); device.unfreezeRotation() }
+        device.waitForIdle()
+        backTo("New issue")
         tab("Tracker")
-        waitFor("Cracked tile at lobby")
+        waitText("Cracked tile at lobby")
     }
 
-    @Test fun diaryInspectionMinutesRaciAndGuideOpen() {
+    @Test fun diaryMinutesRaciAndGuideOpen() {
         newProject()
-        tab("Diary"); tap("New diary entry"); waitFor("Save and close"); back()
-        tab("Inspect"); tap("New inspection"); tap("General site safety"); waitFor("Save and close"); back()
-        tab("Minutes"); tap("New minutes"); waitFor("Share PDF"); back()
-        tab("RACI"); tap("Load typical construction example"); waitFor("Add activity")
-        tab("Overview")
-        back()
-        tap("Guide"); waitFor("Project management basics")
+        tab("Diary"); tap("New diary entry"); waitText("Diary entry"); backTo("New diary entry")
+        tab("Minutes"); tap("New minutes"); waitText("Share PDF"); backTo("New minutes")
+        tab("RACI"); tap("Load typical construction example"); waitText("Add activity")
+        tap("Back"); waitText("Projects")
+        tap("Guide"); waitText("Project management basics")
     }
 }

@@ -1,15 +1,15 @@
-# Known issues register (0.4.0)
+# Known issues register (0.5.0)
 
 **Open, blocks production claim**
-1. Never run on a device or emulator. All runtime behaviour (camera, GPS, PDF, print, restore) is unverified.
-2. Room-level tests (`androidTest`) written but not run.
-3. R8 release build not run; a missing keep rule would only show at runtime.
+1. Camera, GPS stamp, weather, dictation, gallery picking, printing and the backup file picker are not covered by automated tests; check them on a real phone.
+2. Automated tests run on emulators only (Android 12 to 16), not on physical devices.
+3. The optimised (R8) build is only checked to launch; its screens are not tapped through.
 4. Location permission has no explanatory screen before the system prompt.
 5. App ID `com.hardhatdiary.app` not yet confirmed; permanent after first Play upload.
 
 **Open, not started (Phase 5 onward)**
 6. Photo evidence is recorded for reference only (hash, zone, GPS accuracy); it is not tamper-proof and mock GPS is not detected. Originals are stored on the phone but are not included in backups (size). Capture flow untested.
-7. PDF output never viewed; file size with 100 to 300 photos unmeasured; CJK/Thai glyph widths in tables unverified.
+7. PDF output not reviewed on a device; file size with 100 to 300 photos unmeasured; CJK/Thai glyph widths in tables unverified.
 8. Duplicate photos are counted but not prevented.
 9. Strings are hard-coded (no translations); accessibility only partly addressed.
 10. Navigation still hand-rolled; one ViewModel; status/priority are raw strings.
