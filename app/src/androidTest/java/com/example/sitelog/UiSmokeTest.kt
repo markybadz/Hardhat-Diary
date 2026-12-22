@@ -110,6 +110,8 @@ class UiSmokeTest {
         throw AssertionError("No tab \"$name\". On screen: ${onScreen()}")
     }
 
+    private fun shownText() = device.findObjects(By.pkg(pkg)).mapNotNull { runCatching { it.text }.getOrNull() }.sorted()
+
     private fun keyboardShown() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
     private fun focused() = device.executeShellCommand("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }?.trim().orEmpty()
 
@@ -121,6 +123,7 @@ class UiSmokeTest {
         closeOtherAppsNotResponding()
         if (keyboardShown()) { device.pressBack(); device.waitForIdle() }
         val before = focused()
+        val screen = shownText()
         device.pressBack(); device.waitForIdle()
         if (device.wait(Until.hasObject(By.text(target)), 10_000)) return
         val after = focused()
@@ -128,7 +131,7 @@ class UiSmokeTest {
             closeOtherAppsNotResponding()
             // Never press again if that would leave a screen the first press already reached.
             if (device.hasObject(By.text(target))) return
-            if (!device.hasObject(By.text("Projects"))) { device.pressBack(); device.waitForIdle() }
+            if (shownText() == screen) { device.pressBack(); device.waitForIdle() }
         }
         waitFor(By.text(target), "\"$target\" after back (focus before: $before; after: $after; keyboard: ${keyboardShown()})")
     }
