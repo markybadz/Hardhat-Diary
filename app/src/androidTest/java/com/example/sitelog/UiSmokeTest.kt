@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -56,29 +57,57 @@ class UiSmokeTest {
     }
 
     private fun waitText(text: String) = waitFor(By.text(text), "\"$text\"")
-    private fun tap(text: String) { waitText(text).click(); device.waitForIdle() }
+    private fun tap(text: String) { fresh { waitText(text).click() }; device.waitForIdle() }
+
+    /** The screen can redraw between finding something and using it; find it again in that case. */
+    private fun <T> fresh(action: () -> T): T {
+        repeat(4) { try { return action() } catch (e: StaleObjectException) { device.waitForIdle() } }
+        return action()
+    }
 
     /** The tab row scrolls sideways, so swipe along it until the tab shows. */
     private fun tab(name: String) {
         repeat(14) { i ->
-            device.findObject(By.text(name))?.let { it.click(); device.waitForIdle(); return }
-            // The tab row is the highest scrollable thing on the screen.
-            waitFor(By.scrollable(true), "the tab row")
-            val row = device.findObjects(By.scrollable(true)).minBy { it.visibleBounds.top }
-            row.setGestureMargin(device.displayWidth / 8)
-            row.swipe(if (i < 7) Direction.LEFT else Direction.RIGHT, 0.6f)
+            val done = fresh {
+                val tab = device.findObject(By.text(name))
+                if (tab != null) { tab.click(); true } else {
+                    // The tab row is the highest scrollable thing on the screen.
+                    waitFor(By.scrollable(true), "the tab row")
+                    val row = device.findObjects(By.scrollable(true)).minBy { it.visibleBounds.top }
+                    row.setGestureMargin(device.displayWidth / 8)
+                    row.swipe(if (i < 7) Direction.LEFT else Direction.RIGHT, 0.6f)
+                    false
+                }
+            }
             device.waitForIdle()
+            if (done) return
         }
         throw AssertionError("No tab \"$name\". On screen: ${onScreen()}")
     }
 
-    private fun back() { device.pressBack(); device.waitForIdle() }
+    private fun keyboardShown() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
+    private fun focused() = device.executeShellCommand("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }?.trim().orEmpty()
+
+    /**
+     * Press back and expect [target]. An open keyboard takes the first press, as it does for a person. A second press is
+     * only allowed if something other than the app had the screen; a back press the app itself ignores fails the test.
+     */
+    private fun backTo(target: String) {
+        closeOtherAppsNotResponding()
+        if (keyboardShown()) { device.pressBack(); device.waitForIdle() }
+        val before = focused()
+        device.pressBack(); device.waitForIdle()
+        if (device.wait(Until.hasObject(By.text(target)), 10_000)) return
+        val after = focused()
+        if (pkg !in before || pkg !in after) { closeOtherAppsNotResponding(); device.pressBack(); device.waitForIdle() }
+        waitFor(By.text(target), "\"$target\" after back (focus before: $before; after: $after; keyboard: ${keyboardShown()})")
+    }
 
     private fun newProject(): String {
         val name = "CI project ${System.nanoTime()}"
         tap("+")
         waitText("New project")
-        waitFor(By.clazz("android.widget.EditText"), "the name field").text = name
+        fresh { waitFor(By.clazz("android.widget.EditText"), "the name field").text = name }
         device.waitForIdle()
         tap("Create")
         waitText("Overview")
@@ -89,7 +118,7 @@ class UiSmokeTest {
     @Test fun newRecordsOpenRepeatedly() {
         repeat(5) {
             newProject(); tab("Issues"); tap("New issue"); waitText("Issue")
-            back(); waitText("New issue"); tap("Back"); waitText("Projects")
+            backTo("New issue"); tap("Back"); waitText("Projects")
         }
     }
 
@@ -103,21 +132,21 @@ class UiSmokeTest {
         tab("Issues")
         tap("New issue")
         waitText("Issue")
-        waitFor(By.clazz("android.widget.EditText"), "the title field").text = "Cracked tile at lobby"
+        fresh { waitFor(By.clazz("android.widget.EditText"), "the title field").text = "Cracked tile at lobby" }
         try {
             device.setOrientationLeft(); device.waitForIdle()
             waitFor(By.textContains("Cracked tile at lobby"), "the typed title after rotating")
         } finally { device.setOrientationNatural(); device.unfreezeRotation() }
         device.waitForIdle()
-        back(); waitText("New issue")
+        backTo("New issue")
         tab("Tracker")
         waitText("Cracked tile at lobby")
     }
 
     @Test fun diaryMinutesRaciAndGuideOpen() {
         newProject()
-        tab("Diary"); tap("New diary entry"); waitText("Diary entry"); back(); waitText("New diary entry")
-        tab("Minutes"); tap("New minutes"); waitText("Share PDF"); back(); waitText("New minutes")
+        tab("Diary"); tap("New diary entry"); waitText("Diary entry"); backTo("New diary entry")
+        tab("Minutes"); tap("New minutes"); waitText("Share PDF"); backTo("New minutes")
         tab("RACI"); tap("Load typical construction example"); waitText("Add activity")
         tap("Back"); waitText("Projects")
         tap("Guide"); waitText("Project management basics")
