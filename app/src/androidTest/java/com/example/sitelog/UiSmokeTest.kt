@@ -65,22 +65,36 @@ class UiSmokeTest {
         return action()
     }
 
-    /** The tab row scrolls sideways, so swipe along it until the tab shows. */
+    private fun selected(name: String) =
+        device.hasObject(By.selected(true).hasDescendant(By.text(name))) || device.hasObject(By.selected(true).text(name))
+
+    /**
+     * The tab row scrolls sideways, so swipe along it until the tab shows. A tap made while the row is still moving only
+     * stops it, so a tab counts as opened once it reports itself selected.
+     */
     private fun tab(name: String) {
-        repeat(14) { i ->
+        var direction = Direction.LEFT
+        var swipes = 0
+        repeat(24) {
             val done = fresh {
                 val tab = device.findObject(By.text(name))
-                if (tab != null) { tab.click(); true } else {
+                if (tab != null) {
+                    tab.click(); device.waitForIdle(); SystemClock.sleep(400)
+                    selected(name)
+                } else {
                     // The tab row is the highest scrollable thing on the screen.
                     waitFor(By.scrollable(true), "the tab row")
                     val row = device.findObjects(By.scrollable(true)).minBy { it.visibleBounds.top }
                     row.setGestureMargin(device.displayWidth / 8)
-                    row.swipe(if (i < 7) Direction.LEFT else Direction.RIGHT, 0.6f)
+                    row.swipe(direction, 0.6f)
+                    if (++swipes % 7 == 0) direction = if (direction == Direction.LEFT) Direction.RIGHT else Direction.LEFT
+                    SystemClock.sleep(600)
                     false
                 }
             }
             device.waitForIdle()
             if (done) return
+            closeOtherAppsNotResponding()
         }
         throw AssertionError("No tab \"$name\". On screen: ${onScreen()}")
     }

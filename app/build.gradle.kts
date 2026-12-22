@@ -83,7 +83,7 @@ val fetchSherpa = tasks.register("fetchSherpa") {
 tasks.named("preBuild") { dependsOn(fetchSherpa) }
 
 dependencies {
-    implementation(files(sherpaAar))
+    implementation(files(sherpaAar).builtBy(fetchSherpa))
     implementation("org.apache.commons:commons-compress:1.27.1")
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
