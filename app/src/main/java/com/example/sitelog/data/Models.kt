@@ -205,7 +205,8 @@ interface SiteDao {
     @Query("""SELECT * FROM photos WHERE (ownerType = 'entry' AND ownerId NOT IN (SELECT id FROM diary))
         OR (ownerType = 'issue' AND ownerId NOT IN (SELECT id FROM issues))
         OR (ownerType = 'inspection' AND ownerId NOT IN (SELECT id FROM inspections))
-        OR ownerType NOT IN ('entry','issue','inspection')""") suspend fun orphanPhotos(): List<Photo>
+        OR (ownerType = 'mom' AND ownerId NOT IN (SELECT id FROM meeting_items))
+        OR ownerType NOT IN ('entry','issue','inspection','mom')""") suspend fun orphanPhotos(): List<Photo>
     @Query("DELETE FROM photos WHERE id = :id") suspend fun deletePhoto(id: Long)
     @Query("DELETE FROM photos WHERE ownerType = :type AND ownerId = :id") suspend fun deletePhotosOf(type: String, id: Long)
 
@@ -214,11 +215,60 @@ interface SiteDao {
     @Insert suspend fun insert(r: RaciRow): Long
     @Update suspend fun update(r: RaciRow)
     @Query("DELETE FROM raci_rows WHERE id = :id") suspend fun deleteRaci(id: Long)
+
+    @Query("SELECT * FROM meetings WHERE projectId = :pid ORDER BY date DESC, id DESC") fun meetings(pid: Long): Flow<List<Meeting>>
+    @Query("SELECT * FROM meetings WHERE projectId = :pid ORDER BY date, id") suspend fun meetingsOnce(pid: Long): List<Meeting>
+    @Query("SELECT * FROM meetings WHERE id = :id") suspend fun meeting(id: Long): Meeting?
+    @Insert suspend fun insert(m: Meeting): Long
+    @Update suspend fun update(m: Meeting)
+    @Query("DELETE FROM meetings WHERE id = :id") suspend fun deleteMeeting(id: Long)
+    @Query("SELECT * FROM meeting_items WHERE meetingId = :id ORDER BY sort, id") fun meetingItems(id: Long): Flow<List<MeetingItem>>
+    @Query("SELECT * FROM meeting_items WHERE meetingId = :id ORDER BY sort, id") suspend fun meetingItemsOnce(id: Long): List<MeetingItem>
+    @Query("SELECT i.* FROM meeting_items i JOIN meetings m ON m.id = i.meetingId WHERE m.projectId = :pid ORDER BY m.date, m.id, i.sort, i.id") fun projectMeetingItems(pid: Long): Flow<List<MeetingItem>>
+    @Query("SELECT * FROM meeting_items WHERE id = :id") suspend fun meetingItem(id: Long): MeetingItem?
+    @Insert suspend fun insert(i: MeetingItem): Long
+    @Update suspend fun update(i: MeetingItem)
+    @Query("DELETE FROM meeting_items WHERE id = :id") suspend fun deleteMeetingItem(id: Long)
 }
+
+/** One set of minutes. [attendees] has one line per company: "Company: Name*, Name" (* = present in the room). */
+@Entity(tableName = "meetings", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
+data class Meeting(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val committee: String = "",
+    val title: String = "",
+    val number: String = "",
+    val subject: String = "",
+    val date: String = "",
+    val startTime: String = "",
+    val endTime: String = "",
+    val venue: String = "",
+    val materials: String = "",
+    val attendees: String = "",
+    val preparedBy: String = "",
+    val reviewedBy: String = "",
+    val approvedBy: String = "",
+)
+
+/** One agenda row. A row with a responsible person or due date is an action item and shows on the tracker until [done]. */
+@Entity(tableName = "meeting_items", foreignKeys = [ForeignKey(entity = Meeting::class, parentColumns = ["id"], childColumns = ["meetingId"], onDelete = ForeignKey.CASCADE)], indices = [Index("meetingId")])
+data class MeetingItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val meetingId: Long,
+    val sort: Int = 0,
+    /** false = numbered agenda heading, true = sub-item under the heading above. */
+    val sub: Boolean = false,
+    val title: String = "",
+    val particulars: String = "",
+    val responsible: String = "",
+    val dueDate: String = "",
+    val done: Boolean = false,
+)
 
 data class PhotoCount(val ownerId: Long, val n: Int)
 
-@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class, RaciRow::class], version = 5, exportSchema = true)
+@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class, RaciRow::class, Meeting::class, MeetingItem::class], version = 6, exportSchema = true)
 abstract class SiteDb : RoomDatabase() {
     abstract fun dao(): SiteDao
 }

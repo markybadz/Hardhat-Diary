@@ -30,6 +30,28 @@ class SiteStore(val db: SiteDb) {
         files
     }
 
+    suspend fun deleteMeetingItem(id: Long): List<File> = db.withTransaction {
+        val files = dao.photosOnce("mom", id).flatMap { it.files() }
+        dao.deletePhotosOf("mom", id); dao.deleteMeetingItem(id); files
+    }
+
+    suspend fun deleteMeeting(id: Long): List<File> = db.withTransaction {
+        val files = dao.meetingItemsOnce(id).flatMap { deleteMeetingItem(it.id) }
+        dao.deleteMeeting(id); files
+    }
+
+    /**
+     * A new set of minutes. If the project already has one, its committee, venue, attendees and unfinished action items are
+     * carried over and the meeting number goes up by one; otherwise a standard construction agenda is filled in.
+     */
+    suspend fun newMeeting(projectId: Long, date: String): Long = db.withTransaction {
+        val last = dao.meetingsOnce(projectId).lastOrNull()
+        val id = dao.insert(Minutes.next(projectId, date, last))
+        val items = if (last == null) Minutes.agenda(id) else Minutes.carryOver(id, dao.meetingItemsOnce(last.id))
+        items.forEach { dao.insert(it) }
+        id
+    }
+
     suspend fun newInspection(projectId: Long, pack: String, date: String): Long = db.withTransaction {
         val id = dao.insert(Inspection(projectId = projectId, pack = pack, date = date))
         dao.insertItems(Packs.all.getValue(pack).mapIndexed { n, t -> InspectionItem(inspectionId = id, sort = n, text = t) })

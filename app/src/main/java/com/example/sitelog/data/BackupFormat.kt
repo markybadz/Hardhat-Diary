@@ -40,7 +40,8 @@ object BackupFormat {
     fun counts(data: JSONObject): Map<String, Int> =
         listOf("diary", "issues", "pm", "milestones", "inspections", "photos").associateWith { data.optJSONArray(it)?.length() ?: 0 } +
             // Only counted when present, so backups made before the RACI matrix existed still validate.
-            (data.optJSONArray("raci")?.let { mapOf("raci" to it.length()) } ?: emptyMap())
+            (data.optJSONArray("raci")?.let { mapOf("raci" to it.length()) } ?: emptyMap()) +
+            (data.optJSONArray("meetings")?.let { mapOf("meetings" to it.length()) } ?: emptyMap())
 
     fun write(out: OutputStream, data: JSONObject, photos: List<File>, appVersion: String, dbSchemaVersion: Int, now: Long = System.currentTimeMillis()) {
         val dataBytes = data.toString().toByteArray(Charsets.UTF_8)

@@ -74,3 +74,12 @@ PASS = implemented and tested. PARTIAL = implemented, only partly verified. NOT 
 | New screens, photo picker, fishbone drawing, PDF layout | NOT TESTED | The Android 11 software emulator booted but its system process crashed before any test could run |
 | Optimised test APK (R8, debug key) | NOT TESTED | Builds and carries the same signing key as earlier test APKs |
 | Target API 36 | PASS (build) | Play Console Help checked 2026-12-22: API 36 required from 2026-08-31. Newer stable API levels exist and are not required |
+
+## 0.5.0 (minutes of meeting, tracker)
+
+| Item | Status | Evidence / limit |
+|---|---|---|
+| Database upgrade 5 to 6 (and 1 to 6) | PARTIAL | `MigrationSqlTest` PASS on JVM SQLite; no device run |
+| Carry-over of actions, attendee parsing, tracker ordering | PASS (unit) | `MinutesTest` |
+| Minutes PDF layout: pagination, repeating header, footer, nothing off the page | PARTIAL | `MinutesTest` runs the app's `MinutesLayout` with Arial-compatible measuring; pages previewed on desktop with made-up data. Not rendered on a phone |
+| Minutes and tracker screens, photos in minutes, backup/restore of minutes, Share and Print | NOT TESTED | Compiles only |

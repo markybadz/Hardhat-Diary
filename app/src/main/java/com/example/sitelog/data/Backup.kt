@@ -9,7 +9,7 @@ import java.io.File
 
 /** Reads a project into JSON, and restores a validated backup as a NEW project. Existing data is never modified by a restore. */
 object Backup {
-    const val DB_SCHEMA = 5
+    const val DB_SCHEMA = 6
 
     suspend fun toJson(dao: SiteDao, pid: Long): JSONObject {
         val project = dao.project(pid) ?: error("Project missing")
@@ -27,6 +27,13 @@ object Backup {
                 JSONObject().put("ownerType", it.ownerType).put("ownerId", it.ownerId).put("file", File(it.path).name).put("caption", it.caption).put("takenAt", it.takenAt)
                     .put("lat", it.lat ?: JSONObject.NULL).put("lng", it.lng ?: JSONObject.NULL)
                     .put("tzId", it.tzId).put("accuracyM", it.accuracyM ?: JSONObject.NULL).put("sha256", it.sha256).put("source", it.source)
+            }))
+            .put("meetings", JSONArray(dao.meetingsOnce(pid).map { m ->
+                JSONObject().put("committee", m.committee).put("title", m.title).put("number", m.number).put("subject", m.subject).put("date", m.date)
+                    .put("startTime", m.startTime).put("endTime", m.endTime).put("venue", m.venue).put("materials", m.materials).put("attendees", m.attendees)
+                    .put("preparedBy", m.preparedBy).put("reviewedBy", m.reviewedBy).put("approvedBy", m.approvedBy)
+                    .put("items", JSONArray(dao.meetingItemsOnce(m.id).map { i -> JSONObject().put("id", i.id).put("sort", i.sort).put("sub", i.sub).put("title", i.title)
+                        .put("particulars", i.particulars).put("responsible", i.responsible).put("dueDate", i.dueDate).put("done", i.done) }))
             }))
             .put("raci", JSONArray(dao.raciOnce(pid).map { JSONObject().put("activity", it.activity).put("cells", it.cells).put("sort", it.sort) }))
     }
@@ -77,9 +84,18 @@ object Backup {
                     inspIds[o.getLong("id")] = iid
                     dao.insertItems(o.getJSONArray("items").each { x -> InspectionItem(inspectionId = iid, sort = x.optInt("sort"), text = x.str("text"), result = x.optString("result", "Not inspected"), note = x.str("note")) })
                 }
+                // Absent in backups made before version 0.5.0.
+                val momIds = mutableMapOf<Long, Long>()
+                root.optJSONArray("meetings")?.each { o ->
+                    val mid = dao.insert(Meeting(projectId = pid, committee = o.str("committee"), title = o.str("title"), number = o.str("number"), subject = o.str("subject"), date = o.str("date"),
+                        startTime = o.str("startTime"), endTime = o.str("endTime"), venue = o.str("venue"), materials = o.str("materials"), attendees = o.str("attendees"),
+                        preparedBy = o.str("preparedBy"), reviewedBy = o.str("reviewedBy"), approvedBy = o.str("approvedBy")))
+                    o.getJSONArray("items").each { x -> momIds[x.getLong("id")] = dao.insert(MeetingItem(meetingId = mid, sort = x.optInt("sort"), sub = x.optBoolean("sub"), title = x.str("title"),
+                        particulars = x.str("particulars"), responsible = x.str("responsible"), dueDate = x.str("dueDate"), done = x.optBoolean("done"))) }
+                }
                 root.getJSONArray("photos").each { o ->
                     val file = extracted[o.str("file")] ?: throw BackupException("Photo file missing: ${o.str("file")}")
-                    val owner = when (o.str("ownerType")) { "entry" -> entryIds[o.getLong("ownerId")]; "issue" -> issueIds[o.getLong("ownerId")]; "inspection" -> inspIds[o.getLong("ownerId")]; else -> null }
+                    val owner = when (o.str("ownerType")) { "entry" -> entryIds[o.getLong("ownerId")]; "issue" -> issueIds[o.getLong("ownerId")]; "inspection" -> inspIds[o.getLong("ownerId")]; "mom" -> momIds[o.getLong("ownerId")]; else -> null }
                         ?: throw BackupException("A photo points to a record that is not in the backup")
                     dao.insert(Photo(projectId = pid, ownerType = o.str("ownerType"), ownerId = owner, path = file.path, caption = o.str("caption"), takenAt = o.optLong("takenAt"), lat = o.dbl("lat"), lng = o.dbl("lng"), tzId = o.str("tzId"), accuracyM = o.dbl("accuracyM"), sha256 = o.str("sha256"), source = o.optString("source", "camera")))
                 }

@@ -39,6 +39,8 @@ class BackupRestoreTest {
         dao.insert(Issue(projectId = pid, title = "Honeycomb", whys = "[\"poor vibration\"]", rootCause = "No checklist", correctiveAction = "Add one", fishbone = "{\"People\":[\"new crew\"]}"))
         dao.update(dao.project(pid)!!.copy(raciRoles = "Owner,Foreman"))
         dao.insert(RaciRow(projectId = pid, activity = "Pour", cells = "A,R"))
+        val meet = store.newMeeting(pid, "2026-12-22")
+        dao.insert(Photo(projectId = pid, ownerType = "mom", ownerId = dao.meetingItemsOnce(meet).first().id, path = f.path, takenAt = 7))
         return pid
     }
 
@@ -52,7 +54,8 @@ class BackupRestoreTest {
         assertEquals("Torre ng Maynila (restored)", dao.project(newId)!!.name)
         assertEquals("Ibinuhos ang slab", dao.diaryAsc(newId).single().workDone)
         val photos = dao.allPhotos(newId)
-        assertEquals(2, photos.size)
+        assertEquals(3, photos.size)
+        assertEquals(8, dao.meetingItemsOnce(dao.meetingsOnce(newId).single().id).size)
         assertTrue(photos.all { File(it.path).exists() })
         assertEquals(-12.5, photos.first { it.ownerType == "entry" }.lat!!, 0.0)
         assertEquals("No checklist", dao.issuesAsc(newId).single().rootCause)

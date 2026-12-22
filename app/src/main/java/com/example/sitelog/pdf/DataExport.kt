@@ -70,6 +70,8 @@ object DataExport {
             }
             val roles = Raci.roles(project.raciRoles)
             if (roles.isNotEmpty()) put("raci.csv", csv(listOf("activity") + roles, dao.raciOnce(pid).map { listOf(it.activity) + Raci.cells(it.cells, roles.size) }))
+            put("meeting_items.csv", csv(listOf("meeting_no", "date", "heading", "particulars", "responsible", "due", "done"),
+                dao.meetingsOnce(pid).flatMap { m -> dao.meetingItemsOnce(m.id).map { listOf(m.number, m.date, it.title, it.particulars, it.responsible, it.dueDate, if (it.done) "yes" else "no") } }))
             put("milestones.csv", csv(listOf("name", "planned_date", "percent"), dao.milestonesOnce(pid).map { listOf(it.name, it.plannedDate, it.percent) }))
             val insRows = inspections.flatMap { i -> dao.itemsOnce(i.id).map { listOf(i.date, i.pack, i.inspector, it.text, it.result, it.note) } }
             put("inspections.csv", csv(listOf("date", "checklist", "inspector", "item", "result", "note"), insRows))

@@ -137,6 +137,18 @@ class MigrationSqlTest {
         assertTrue(c.rows("PRAGMA foreign_key_check").isEmpty())
     }
 
+    @Test fun v5ToV6AddsMinutesTablesAndTheFullChainMatches() {
+        val c = createVersion(5)
+        c.createStatement().use { it.execute("INSERT INTO projects (id,name,location,client,createdAt,units,raciRoles) VALUES (1,'P','','',1,'Metric','')") }
+        migrate(c, "MIGRATION_5_6")
+        assertEquals(describe(createVersion(6)), describe(c))
+        assertEquals(listOf(listOf<Any?>(1)), c.rows("SELECT COUNT(*) FROM projects"))
+        val old = createVersion(1); seedV1(old)
+        migrate(old, "MIGRATION_1_2", "MIGRATION_2_3", "MIGRATION_3_4", "MIGRATION_4_5", "MIGRATION_5_6")
+        assertEquals(describe(createVersion(6)), describe(old))
+        assertTrue(old.rows("PRAGMA foreign_key_check").isEmpty())
+    }
+
     @Test fun cascadesAndForeignKeysBehaveAfterMigration() {
         val c = createVersion(1); seedV1(c); migrate(c, "MIGRATION_1_2", "MIGRATION_2_3")
         c.autoCommit = true // PRAGMA foreign_keys is a no-op inside an open transaction
