@@ -241,7 +241,8 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
 
         drawFooter(); doc.finishPage(page)
         val dir = File(ctx.filesDir, "reports").apply { mkdirs() }
-        val safe = project.name.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val safe = project.name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
+        DataExport.pruneOldFiles(dir)
         val out = File(dir, "${safe}_${if (weekly) "weekly" else "full"}_report_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.pdf")
         out.outputStream().use { doc.writeTo(it) }
         doc.close()

@@ -12,17 +12,38 @@ import java.util.zip.ZipOutputStream
 object DataExport {
     fun csvCell(v: Any?): String {
         val s = v?.toString() ?: ""
-        // Prefix formula-looking text so spreadsheets don't execute it.
-        val safe = if (s.isNotEmpty() && s[0] in "=+-@") "'$s" else s
+        // Prefix formula-looking TEXT so spreadsheets don't execute it. Numbers (longitude -122.4, time -3) stay numeric.
+        val safe = if (v is String && s.isNotEmpty() && s[0] in "=+-@\t\r") "'$s" else s
         return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + safe.replace("\"", "\"\"") + "\"" else safe
     }
     fun csv(header: List<String>, rows: List<List<Any?>>): String =
         (listOf(header) + rows).joinToString("\r\n") { r -> r.joinToString(",") { csvCell(it) } } + "\r\n"
 
+    /** Generated reports and ZIPs are throw-away copies: delete ones older than 3 days. Photos and the database are never touched. */
+    fun pruneOldFiles(dir: File) {
+        val cutoff = System.currentTimeMillis() - 3 * 86_400_000L
+        dir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+    }
+
+    /** Restorable backup: manifest.json + data.json + photos (see BackupFormat). */
+    suspend fun backup(ctx: Context, dao: SiteDao, pid: Long, appVersion: String): File {
+        val project = dao.project(pid) ?: error("Project missing")
+        val dir = File(ctx.filesDir, "reports").apply { mkdirs() }
+        pruneOldFiles(dir)
+        val safe = project.name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
+        val out = File(dir, "${safe}_backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.zip")
+        try {
+            out.outputStream().use { BackupFormat.write(it, Backup.toJson(dao, pid), dao.allPhotos(pid).map { p -> File(p.path) }, appVersion, Backup.DB_SCHEMA) }
+        } catch (t: Throwable) { out.delete(); throw t }
+        return out
+    }
+
+    /** Spreadsheet export: CSV per register plus photos. Not restorable; use [backup] for that. */
     suspend fun export(ctx: Context, dao: SiteDao, pid: Long): File {
         val project = dao.project(pid) ?: error("Project missing")
         val dir = File(ctx.filesDir, "reports").apply { mkdirs() }
-        val safe = project.name.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val safe = project.name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
+        pruneOldFiles(dir)
         val out = File(dir, "${safe}_backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.zip")
         val photos = dao.allPhotos(pid)
         val inspections = dao.inspectionsAsc(pid)

@@ -21,6 +21,27 @@ import java.util.*
 
 private val Red = Color(0xFFB91C1C)
 
+enum class SaveState(val label: String) { Saved("All changes saved"), Unsaved("Unsaved changes..."), Saving("Saving...") }
+
+/** Debounced autosave: marks Unsaved on any change, saves after 600 ms of quiet, then reports Saved. */
+@Composable
+fun rememberAutoSave(vararg keys: Any?, save: () -> kotlinx.coroutines.Job): State<SaveState> {
+    val state = remember { mutableStateOf(SaveState.Saved) }
+    val first = remember { booleanArrayOf(true) }
+    LaunchedEffect(*keys) {
+        if (first[0]) { first[0] = false; return@LaunchedEffect }
+        state.value = SaveState.Unsaved
+        kotlinx.coroutines.delay(600)
+        state.value = SaveState.Saving
+        save().join()
+        state.value = SaveState.Saved
+    }
+    return state
+}
+
+@Composable
+fun SaveStatus(state: SaveState) = Text(state.label, style = MaterialTheme.typography.bodySmall, color = if (state == SaveState.Saved) Color(0xFF15803D) else Color(0xFFB45309))
+
 @Composable
 fun UnitsChips(value: String, onChange: (String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -41,7 +62,7 @@ fun DateField(label: String, value: String, allowClear: Boolean = true, onChange
         if (allowClear && value.isNotBlank()) TextButton(onClick = { onChange("") }) { Text("Clear") }
     }
     if (show) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = runCatching { fmt.parse(value)?.time }.getOrNull() ?: System.currentTimeMillis())
+        val state = rememberDatePickerState(initialSelectedDateMillis = runCatching { fmt.parse(value.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) })?.time }.getOrNull())
         DatePickerDialog(onDismissRequest = { show = false },
             confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { onChange(fmt.format(Date(it))) }; show = false }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { show = false }) { Text("Cancel") } }) { DatePicker(state) }
@@ -118,16 +139,17 @@ fun ColumnScope.PmScreen(vm: SiteViewModel, pid: Long, id: Long, close: () -> Un
     Bar(p?.let { PmKinds.ref(it.kind, it.number) } ?: "")
     if (p == null) return
     val kind = p.kind
-    var title by remember { mutableStateOf(p.title) }; var desc by remember { mutableStateOf(p.description) }
-    var status by remember { mutableStateOf(p.status) }; var owner by remember { mutableStateOf(p.owner) }
-    var due by remember { mutableStateOf(p.dueDate) }; var prob by remember { mutableIntStateOf(p.probability) }
-    var imp by remember { mutableIntStateOf(p.impact) }; var resp by remember { mutableStateOf(p.response) }
-    var days by remember { mutableStateOf(if (p.timeDays == 0) "" else p.timeDays.toString()) }; var cost by remember { mutableStateOf(p.costNote) }
-    DisposableEffect(Unit) {
-        onDispose { vm.savePm(p.copy(title = title.trim(), description = desc.trim(), status = status, owner = owner.trim(), dueDate = due, probability = prob, impact = imp, response = resp.trim(), timeDays = days.toIntOrNull() ?: 0, costNote = cost.trim())) }
-    }
+    var title by rememberSaveable { mutableStateOf(p.title) }; var desc by rememberSaveable { mutableStateOf(p.description) }
+    var status by rememberSaveable { mutableStateOf(p.status) }; var owner by rememberSaveable { mutableStateOf(p.owner) }
+    var due by rememberSaveable { mutableStateOf(p.dueDate) }; var prob by rememberSaveable { mutableIntStateOf(p.probability) }
+    var imp by rememberSaveable { mutableIntStateOf(p.impact) }; var resp by rememberSaveable { mutableStateOf(p.response) }
+    var days by rememberSaveable { mutableStateOf(if (p.timeDays == 0) "" else p.timeDays.toString()) }; var cost by rememberSaveable { mutableStateOf(p.costNote) }
+    fun pmNow() = p.copy(title = title.trim(), description = desc.trim(), status = status, owner = owner.trim(), dueDate = due, probability = prob, impact = imp, response = resp.trim(), timeDays = days.toIntOrNull() ?: 0, costNote = cost.trim())
+    DisposableEffect(Unit) { onDispose { vm.savePm(pmNow()) } }
+    val saveState by rememberAutoSave(title, desc, status, owner, due, prob, imp, resp, days, cost) { vm.savePm(pmNow()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SaveStatus(saveState)
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(desc, { desc = it }, label = { Text(when (kind) { "RFI" -> "Question"; "RISK" -> "Risk description"; else -> "Description of change" }) }, minLines = 3, modifier = Modifier.fillMaxWidth())
         DictateButton { desc = joinText(desc, it) }
@@ -204,10 +226,12 @@ fun ColumnScope.InspectionScreen(vm: SiteViewModel, pid: Long, id: Long, close: 
     if (insp == null) return
     val items by vm.dao.items(id).collectAsStateWithLifecycle(emptyList())
     val photos by vm.dao.photos("inspection", id).collectAsStateWithLifecycle(emptyList())
-    var date by remember { mutableStateOf(insp.date) }; var who by remember { mutableStateOf(insp.inspector) }; var notes by remember { mutableStateOf(insp.notes) }
+    var date by rememberSaveable { mutableStateOf(insp.date) }; var who by rememberSaveable { mutableStateOf(insp.inspector) }; var notes by rememberSaveable { mutableStateOf(insp.notes) }
     DisposableEffect(Unit) { onDispose { vm.saveInspection(insp.copy(date = date, inspector = who.trim(), notes = notes.trim())) } }
+    val saveState by rememberAutoSave(date, who, notes) { vm.saveInspection(insp.copy(date = date, inspector = who.trim(), notes = notes.trim())) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SaveStatus(saveState)
         Text(insp.pack, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         DateField("Date", date, allowClear = false) { date = it }
         OutlinedTextField(who, { who = it }, label = { Text("Inspector") }, singleLine = true, modifier = Modifier.fillMaxWidth())

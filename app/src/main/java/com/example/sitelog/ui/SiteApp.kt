@@ -110,9 +110,28 @@ fun Bar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowSco
 
 @Composable
 fun ColumnScope.ProjectsScreen(vm: SiteViewModel, open: (Long) -> Unit) {
+    val ctx = LocalContext.current
     val projects by vm.projects.collectAsStateWithLifecycle(emptyList())
     var adding by remember { mutableStateOf(false) }
-    Bar("Projects")
+    var pending by remember { mutableStateOf<Pair<File, BackupFormat.Validated>?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { working = true; vm.inspectBackup(uri) { r -> working = false; r.onSuccess { pending = it }.onFailure { message = it.message ?: "Could not read this file." } } }
+    }
+    Bar("Projects", actions = { TextButton(enabled = !working, onClick = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }) { Text(if (working) "Checking..." else "Restore", color = androidx.compose.ui.graphics.Color.White) } })
+    pending?.let { (zip, v) ->
+        val m = v.manifest
+        AlertDialog(
+            onDismissRequest = { zip.delete(); pending = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("Project: ${m.projectName}\nMade: ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(m.createdAt))}\n" +
+                m.counts.entries.joinToString("\n") { "${it.key}: ${it.value}" } + "\n\nThe backup passed its checksum checks. It will be added as a NEW project called \"${m.projectName} (restored)\". Your existing projects are not changed.") },
+            confirmButton = { TextButton(onClick = { pending = null; working = true; vm.restoreBackup(zip, v) { r -> working = false; r.onSuccess { open(it) }.onFailure { message = "Restore failed and nothing was changed: ${it.message}" } } }) { Text("Restore") } },
+            dismissButton = { TextButton(onClick = { zip.delete(); pending = null }) { Text("Cancel") } },
+        )
+    }
+    message?.let { AlertDialog(onDismissRequest = { message = null }, title = { Text("Backup problem") }, text = { Text(it) }, confirmButton = { TextButton(onClick = { message = null }) { Text("OK") } }) }
     Box(Modifier.fillMaxWidth().weight(1f)) {
         if (projects.isEmpty()) Text("No projects yet. Tap + to create your first site.", Modifier.padding(24.dp))
         LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,9 +267,17 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
                 Button(enabled = !busy, onClick = { busy = true; vm.buildReport(pid, true) { share(it, "application/pdf") } }) { Text(if (busy) "Working..." else "Weekly report (last 7 days)") }
                 Button(enabled = !busy, onClick = { busy = true; vm.buildReport(pid, false) { share(it, "application/pdf") } }) { Text("Full report (all entries)") }
                 HorizontalDivider()
-                Text("Backup and export", style = MaterialTheme.typography.titleMedium)
-                Text("A ZIP with CSV files for every register plus all photos. Keep it as a backup or open the CSVs in Excel.")
-                OutlinedButton(enabled = !busy, onClick = { busy = true; vm.exportData(pid) { share(it, "application/zip") } }) { Text("Export data (ZIP)") }
+                Text("Backup (restorable)", style = MaterialTheme.typography.titleMedium)
+                Text("One ZIP with this project's records and photos, protected by checksums. Restore it from the Projects screen. Save it somewhere outside the app (Drive, USB, another phone): uninstalling the app deletes its own storage.")
+                val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+                    if (uri != null) { busy = true; vm.createBackup(pid, uri) { r -> busy = false; android.widget.Toast.makeText(ctx, r.fold({ "Backup saved." }, { "Backup failed: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show() } }
+                }
+                Button(enabled = !busy, onClick = { save.launch("${project?.name?.replace(Regex("[^\\p{L}\\p{N}_-]"), "_") ?: "project"}_backup_${vm.today()}.zip") }) { Text("Save backup to a file") }
+                OutlinedButton(enabled = !busy, onClick = { busy = true; vm.createBackup(pid, null) { share(it, "application/zip") } }) { Text("Share backup") }
+                HorizontalDivider()
+                Text("Spreadsheet export", style = MaterialTheme.typography.titleMedium)
+                Text("CSV files for every register plus the photos, for Excel or Sheets. This is not a restorable backup.")
+                OutlinedButton(enabled = !busy, onClick = { busy = true; vm.exportData(pid) { share(it, "application/zip") } }) { Text("Export CSV ZIP") }
             }
         }
     }
@@ -280,17 +307,19 @@ fun ColumnScope.EntryScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     val e = loaded
     Bar("Diary entry", onBack = null, actions = {})
     if (e == null) return
-    var date by remember { mutableStateOf(e.date) }
-    var weather by remember { mutableStateOf(e.weather) }
-    var manpower by remember { mutableStateOf(if (e.manpower == 0) "" else e.manpower.toString()) }
-    var work by remember { mutableStateOf(e.workDone) }
-    var notes by remember { mutableStateOf(e.notes) }
+    var date by rememberSaveable { mutableStateOf(e.date) }
+    var weather by rememberSaveable { mutableStateOf(e.weather) }
+    var manpower by rememberSaveable { mutableStateOf(if (e.manpower == 0) "" else e.manpower.toString()) }
+    var work by rememberSaveable { mutableStateOf(e.workDone) }
+    var notes by rememberSaveable { mutableStateOf(e.notes) }
     val photos by vm.dao.photos("entry", id).collectAsStateWithLifecycle(emptyList())
     fun current() = e.copy(date = date.trim(), weather = weather.trim(), manpower = manpower.toIntOrNull() ?: 0, workDone = work.trim(), notes = notes.trim())
     // Autosave when leaving.
     DisposableEffect(Unit) { onDispose { vm.saveEntry(current()) } }
+    val saveState by rememberAutoSave(date, weather, manpower, work, notes) { vm.saveEntry(current()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SaveStatus(saveState)
         DateField("Date", date, allowClear = false) { date = it }
         OutlinedTextField(weather, { weather = it }, label = { Text("Weather") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(manpower, { manpower = it.filter(Char::isDigit) }, label = { Text("Workers on site") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -315,17 +344,20 @@ fun ColumnScope.IssueScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     val i = loaded
     Bar("Issue")
     if (i == null) return
-    var title by remember { mutableStateOf(i.title) }
-    var desc by remember { mutableStateOf(i.description) }
-    var loc by remember { mutableStateOf(i.location) }
-    var prio by remember { mutableStateOf(i.priority) }
-    var open by remember { mutableStateOf(i.open) }
-    var due by remember { mutableStateOf(i.dueDate) }
-    var resp by remember { mutableStateOf(i.responsible) }
+    var title by rememberSaveable { mutableStateOf(i.title) }
+    var desc by rememberSaveable { mutableStateOf(i.description) }
+    var loc by rememberSaveable { mutableStateOf(i.location) }
+    var prio by rememberSaveable { mutableStateOf(i.priority) }
+    var open by rememberSaveable { mutableStateOf(i.open) }
+    var due by rememberSaveable { mutableStateOf(i.dueDate) }
+    var resp by rememberSaveable { mutableStateOf(i.responsible) }
     val photos by vm.dao.photos("issue", id).collectAsStateWithLifecycle(emptyList())
-    DisposableEffect(Unit) { onDispose { vm.saveIssue(i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open, dueDate = due, responsible = resp)) } }
+    fun issueNow() = i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open, dueDate = due, responsible = resp)
+    DisposableEffect(Unit) { onDispose { vm.saveIssue(issueNow()) } }
+    val saveState by rememberAutoSave(title, desc, loc, prio, open, due, resp) { vm.saveIssue(issueNow()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SaveStatus(saveState)
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(loc, { loc = it }, label = { Text("Location on site (e.g. Level 3, Grid C-4)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(desc, { desc = it }, label = { Text("Description") }, minLines = 3, modifier = Modifier.fillMaxWidth())

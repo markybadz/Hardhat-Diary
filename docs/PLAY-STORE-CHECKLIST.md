@@ -1,12 +1,12 @@
 # Play Console upload checklist (Hardhat Diary 0.3)
 
-The signed bundle is `release/HardhatDiary-0.3.aab` (applicationId `com.hardhatdiary.app`, versionCode 4, targetSdk 36).
+The signed bundle is `release/HardhatDiary-0.3.1.aab` (applicationId `com.hardhatdiary.app`, versionCode 4, targetSdk 36, R8 on). **Test the release build on a real phone before uploading** (install via bundletool or use the debug APK of the same code, then smoke-test camera, report, backup and restore).
 
 **Before the first upload**
 1. The applicationId is permanent once uploaded. Confirm it (change `applicationId` in `app/build.gradle.kts` and rebuild if not).
 2. Create the app in Play Console, enrol in Play App Signing, upload the AAB as the first release (Internal testing track first).
 3. The AAB is signed with an *upload key*. Keep `hardhat-diary-upload.jks` and its passwords private and backed up. They are not in this repo.
-4. Builds signed with another key (the earlier debug APKs) cannot be updated by a Play install. Uninstalling the APK deletes its data, so export the ZIP backup first. Restoring a backup into the app is not built yet.
+4. Builds signed with another key (the earlier debug APKs) cannot be updated by a Play install. Uninstalling the APK deletes its data, so export the ZIP backup first. Use "Save backup to a file" first, then restore it from the Projects screen after the Play install.
 
 **Store listing and declarations to prepare**
 - Privacy policy URL (see `PRIVACY-DRAFT.md`, host it on a public page).
