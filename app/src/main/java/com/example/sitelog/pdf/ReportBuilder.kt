@@ -43,6 +43,13 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
     }
     private fun ensure(h: Float) { if (y + h > H - 48f) newPage() }
 
+    /** Height [text] will take, so a block can be kept together on one page. */
+    private fun measure(s: String, paint: TextPaint, gap: Float = 4f): Float {
+        if (s.isBlank()) return 0f
+        val w = (W - 2 * M).toInt()
+        return StaticLayout.Builder.obtain(s, 0, s.length, paint, w).setLineSpacing(2f, 1f).build().height + gap
+    }
+
     private fun text(s: String, paint: TextPaint, gap: Float = 4f) {
         if (s.isBlank()) return
         val w = (W - 2 * M).toInt()
@@ -130,13 +137,20 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         }
     }
 
+    /** Decodes at reduced size, then scales to exactly [maxPx] wide so the PDF never embeds more pixels than it shows. */
     private fun decode(path: String, maxPx: Int): Bitmap? {
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, b)
         if (b.outWidth <= 0) return null
         var s = 1
         while (maxOf(b.outWidth, b.outHeight) / (s * 2) >= maxPx) s *= 2
-        return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
+        val raw = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+        val side = maxOf(raw.width, raw.height)
+        if (side <= maxPx) return raw
+        val k = maxPx.toFloat() / side
+        val scaled = Bitmap.createScaledBitmap(raw, (raw.width * k).toInt().coerceAtLeast(1), (raw.height * k).toInt().coerceAtLeast(1), true)
+        if (scaled !== raw) raw.recycle()
+        return scaled
     }
 
     suspend fun build(projectId: Long, weekly: Boolean = false): File =
@@ -180,10 +194,20 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
 
         if (milestones.isNotEmpty()) { heading("Progress"); milestones.forEach { bar(it.name, it.percent, if (it.plannedDate.isBlank()) "" else "due ${it.plannedDate}") } }
 
+        // Block height of one entry (text plus its first row of photos), so it stays on one page.
+        fun reserve(e: DiaryEntry, hasPhotos: Boolean): Float {
+            val body = 6f + 18f + listOf("Work done" to e.workDone, "Equipment on site" to e.equipment, "Notes / delays / instructions" to e.notes)
+                .filter { it.second.isNotBlank() }.sumOf { (measure(it.first, tp(9f, grey, true), 1f) + measure(it.second, tp(10.5f))).toDouble() }.toFloat()
+            // Capped at one page so a very long entry still flows normally.
+            return minOf(body + if (hasPhotos) ((W - 2 * M - 12f) / 2f) * 0.75f + 28f else 0f, H - 2 * 48f)
+        }
+        // Keep the section heading with its first entry.
+        entries.firstOrNull()?.let { ensure(40f + reserve(it, dao.photosOnce("entry", it.id).isNotEmpty())) }
         heading(if (weekly) "Site diary (last 7 days)" else "Daily site diary")
         if (entries.isEmpty()) text("No diary entries in this period.", tp(10f, grey))
         for (e in entries) {
-            ensure(60f)
+            val entryPhotos = dao.photosOnce("entry", e.id)
+            ensure(reserve(e, entryPhotos.isNotEmpty()))
             y += 6f
             c.drawText(e.date, M, y + 11f, tp(12f, dark, true))
             val meta = listOfNotNull(e.weather.takeIf { it.isNotBlank() }?.let { "Weather: $it" }, "Workers: ${e.manpower}").joinToString("   ")
@@ -192,8 +216,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
             if (e.workDone.isNotBlank()) { text("Work done", tp(9f, grey, true), 1f); text(e.workDone, tp(10.5f)) }
             if (e.equipment.isNotBlank()) { text("Equipment on site", tp(9f, grey, true), 1f); text(e.equipment, tp(10.5f)) }
             if (e.notes.isNotBlank()) { text("Notes / delays / instructions", tp(9f, grey, true), 1f); text(e.notes, tp(10.5f)) }
-            val ph = dao.photosOnce("entry", e.id)
-            if (ph.isNotEmpty()) { y += 2f; photoGrid(ph) }
+            if (entryPhotos.isNotEmpty()) { y += 2f; photoGrid(entryPhotos) }
             y += 4f
         }
 

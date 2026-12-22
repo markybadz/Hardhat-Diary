@@ -82,7 +82,8 @@ object BackupFormat {
                 if (!safeName(f.path)) throw BackupException("Unsafe file name in the backup: ${f.path}")
                 val e = z.getEntry(f.path) ?: throw BackupException("File missing from the backup: ${f.path}. The backup is incomplete.")
                 val digest = MessageDigest.getInstance("SHA-256"); var n = 0L; val buf = ByteArray(64 * 1024)
-                z.getInputStream(e).use { s -> while (true) { val r = s.read(buf); if (r < 0) break; digest.update(buf, 0, r); n += r } }
+                try { z.getInputStream(e).use { s -> while (true) { val r = s.read(buf); if (r < 0) break; digest.update(buf, 0, r); n += r } } }
+                catch (io: java.io.IOException) { throw BackupException("File ${f.path} cannot be read. The backup is corrupted.") }
                 if (n != f.size) throw BackupException("File size does not match for ${f.path}. The backup is damaged.")
                 if (digest.digest().joinToString("") { "%02x".format(it) } != f.sha256.lowercase()) throw BackupException("Checksum mismatch for ${f.path}. The backup is corrupted or was modified.")
             }
