@@ -162,6 +162,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editProject by remember { mutableStateOf(false) }
+    var printAfter by rememberSaveable { mutableStateOf(false) }
     val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "Report")
 
     Bar(project?.name ?: "", onBack, actions = {
@@ -232,11 +233,18 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
                 fun share(r: Result<File>, mime: String) {
                     busy = false
                     r.onSuccess { f ->
+                        if (printAfter && mime == "application/pdf") { com.example.sitelog.pdf.PrintHelper.print(ctx, f); return@onSuccess }
                         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
                         val i = Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                         ctx.startActivity(Intent.createChooser(i, "Share"))
                     }.onFailure { android.widget.Toast.makeText(ctx, "Failed: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("When ready")
+                    FilterChip(selected = !printAfter, onClick = { printAfter = false }, label = { Text("Share PDF") })
+                    FilterChip(selected = printAfter, onClick = { printAfter = true }, label = { Text("Print") })
+                }
+                Text("Print opens the Android print dialog: choose a printer, or \"Save as PDF\". Reports use A4 for metric projects and US Letter for imperial, with safe margins and black-and-white-friendly styling.", style = MaterialTheme.typography.bodySmall)
                 Button(enabled = !busy, onClick = { busy = true; vm.buildReport(pid, true) { share(it, "application/pdf") } }) { Text(if (busy) "Working..." else "Weekly report (last 7 days)") }
                 Button(enabled = !busy, onClick = { busy = true; vm.buildReport(pid, false) { share(it, "application/pdf") } }) { Text("Full report (all entries)") }
                 HorizontalDivider()
@@ -287,7 +295,9 @@ fun ColumnScope.EntryScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
         OutlinedTextField(weather, { weather = it }, label = { Text("Weather") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(manpower, { manpower = it.filter(Char::isDigit) }, label = { Text("Workers on site") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(work, { work = it }, label = { Text("Work done today") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        DictateButton { work = joinText(work, it) }
         OutlinedTextField(notes, { notes = it }, label = { Text("Notes, delays, instructions") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        DictateButton { notes = joinText(notes, it) }
         PhotoSection(vm, pid, "entry", id, photos)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = close) { Text("Save and close") }
@@ -319,6 +329,7 @@ fun ColumnScope.IssueScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(loc, { loc = it }, label = { Text("Location on site (e.g. Level 3, Grid C-4)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(desc, { desc = it }, label = { Text("Description") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        DictateButton { desc = joinText(desc, it) }
         OutlinedTextField(resp, { resp = it }, label = { Text("Responsible (person or contractor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         DateField("Due date", due) { due = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

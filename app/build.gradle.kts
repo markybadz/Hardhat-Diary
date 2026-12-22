@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -8,20 +10,32 @@ plugins {
 android {
     // Working app ID: change here before any Play Store release (namespace can stay).
     namespace = "com.example.sitelog"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.hardhatdiary.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 2
-        versionName = "0.2"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "0.3"
     }
 
+    // Release signing: put keystore.properties (storeFile, storePassword, keyAlias, keyPassword) in the
+    // project root. It is git-ignored; never commit it or the .jks file.
+    val ksFile = rootProject.file("keystore.properties")
+    if (ksFile.exists()) {
+        val ks = Properties().apply { ksFile.inputStream().use { load(it) } }
+        signingConfigs.create("release") {
+            storeFile = file(ks.getProperty("storeFile"))
+            storePassword = ks.getProperty("storePassword")
+            keyAlias = ks.getProperty("keyAlias")
+            keyPassword = ks.getProperty("keyPassword")
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            if (ksFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

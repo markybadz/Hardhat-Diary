@@ -130,6 +130,7 @@ fun ColumnScope.PmScreen(vm: SiteViewModel, pid: Long, id: Long, close: () -> Un
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(desc, { desc = it }, label = { Text(when (kind) { "RFI" -> "Question"; "RISK" -> "Risk description"; else -> "Description of change" }) }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        DictateButton { desc = joinText(desc, it) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             PmKinds.statuses(kind).forEach { FilterChip(selected = status == it, onClick = { status = it }, label = { Text(it) }) }
         }
@@ -232,6 +233,7 @@ fun ColumnScope.InspectionScreen(vm: SiteViewModel, pid: Long, id: Long, close: 
             }
         }
         OutlinedTextField(notes, { notes = it }, label = { Text("General notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+        DictateButton { notes = joinText(notes, it) }
         PhotoSection(vm, pid, "inspection", id, photos)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = close) { Text("Save and close") }

@@ -13,7 +13,8 @@ import java.util.*
 
 /** Builds a multi-page A4 PDF site report from diary entries, photos and the issue list. */
 class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
-    private val W = 595; private val H = 842; private val M = 40f
+    // A4 for metric projects, US Letter for imperial. 40pt margins keep everything inside the printable area of office printers.
+    private var W = 595; private var H = 842; private val M = 40f
     private val doc = PdfDocument()
     private lateinit var page: PdfDocument.Page
     private lateinit var c: Canvas
@@ -23,7 +24,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
 
     private val amber = Color.rgb(217, 119, 6)
     private val dark = Color.rgb(31, 41, 55)
-    private val grey = Color.rgb(107, 114, 128)
+    private val grey = Color.rgb(75, 85, 99) // dark enough to stay readable on a grayscale laser print
     private fun tp(size: Float, color: Int = dark, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color; textSize = size; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
@@ -37,10 +38,10 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
     }
     private fun drawFooter() {
         val p = tp(8f, grey)
-        c.drawText(footer, M, H - 20f, p)
-        c.drawText("Page $pageNo", W - M - p.measureText("Page $pageNo"), H - 20f, p)
+        c.drawText(footer, M, H - 28f, p)
+        c.drawText("Page $pageNo", W - M - p.measureText("Page $pageNo"), H - 28f, p)
     }
-    private fun ensure(h: Float) { if (y + h > H - 40f) newPage() }
+    private fun ensure(h: Float) { if (y + h > H - 48f) newPage() }
 
     private fun text(s: String, paint: TextPaint, gap: Float = 4f) {
         if (s.isBlank()) return
@@ -60,7 +61,8 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         y += gap
     }
     private fun tile(x: Float, w: Float, value: String, label: String, warn: Boolean = false) {
-        val bg = Paint().apply { color = if (warn) Color.rgb(254, 226, 226) else Color.rgb(254, 243, 199) }
+        // Outlined, not filled: saves ink and prints cleanly in black and white.
+        val bg = Paint().apply { color = if (warn) Color.rgb(185, 28, 28) else Color.rgb(120, 113, 108); style = Paint.Style.STROKE; strokeWidth = if (warn) 1.5f else 0.8f }
         c.drawRoundRect(RectF(x, y, x + w, y + 46f), 6f, 6f, bg)
         c.drawText(value, x + 8f, y + 24f, tp(18f, if (warn) Color.rgb(185, 28, 28) else dark, true))
         c.drawText(label, x + 8f, y + 38f, tp(8f, grey))
@@ -128,6 +130,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
 
     suspend fun build(projectId: Long, weekly: Boolean = false): File {
         val project = dao.project(projectId) ?: error("Project missing")
+        if (project.units == "Imperial") { W = 612; H = 792 }
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val today = fmt.format(Date())
         val weekAgo = fmt.format(Date(System.currentTimeMillis() - 6 * 86_400_000L))
@@ -142,11 +145,12 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         footer = "${project.name} - ${if (weekly) "Weekly" else "Full"} site report"
         newPage()
 
-        c.drawRect(0f, 0f, W.toFloat(), 96f, Paint().apply { color = amber })
-        c.drawText(if (weekly) "WEEKLY SITE REPORT" else "SITE REPORT", M, 42f, tp(24f, Color.WHITE, true))
-        c.drawText(project.name, M, 68f, tp(14f, Color.WHITE))
-        c.drawText(if (weekly) "$weekAgo to $today" else "Up to $today", M, 86f, tp(9.5f, Color.WHITE))
-        y = 112f
+        // White title block with a rule, no full-bleed colour (printers cannot print to the paper edge).
+        c.drawText(if (weekly) "WEEKLY SITE REPORT" else "SITE REPORT", M, M + 22f, tp(24f, dark, true))
+        c.drawText(project.name, M, M + 44f, tp(14f, amber, true))
+        c.drawText(if (weekly) "$weekAgo to $today" else "Up to $today", M, M + 60f, tp(9.5f, grey))
+        c.drawLine(M, M + 68f, W - M, M + 68f, Paint().apply { color = amber; strokeWidth = 2.5f })
+        y = M + 84f
         listOfNotNull(project.location.takeIf { it.isNotBlank() }?.let { "Location: $it" }, project.client.takeIf { it.isNotBlank() }?.let { "Client: $it" }, "Units: ${project.units}")
             .forEach { text(it, tp(10.5f), 1f) }
         y += 8f
