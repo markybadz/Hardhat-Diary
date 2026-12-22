@@ -62,8 +62,6 @@ fun SiteApp(vm: SiteViewModel = viewModel()) {
             else -> Screen.Projects
         }
     }
-    android.util.Log.w("HHNAV", "compose screen=$screen app=${System.identityHashCode(vm)}")
-    DisposableEffect(Unit) { android.util.Log.w("HHNAV", "SiteApp entered"); onDispose { android.util.Log.w("HHNAV", "SiteApp left") } }
     // Kept here so that coming back from a detail screen returns to the same tab.
     var homeTab by rememberSaveable { mutableIntStateOf(0) }
     Surface(Modifier.fillMaxSize()) {
