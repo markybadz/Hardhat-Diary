@@ -116,6 +116,27 @@ class MigrationSqlTest {
         assertEquals(listOf<Any?>(-121.1), c.rows("SELECT lng FROM photos WHERE id=1").first())
     }
 
+    @Test fun v4ToV5AddsToolColumnsAndRaciWithoutLosingData() {
+        val c = createVersion(4)
+        c.createStatement().use { st ->
+            st.execute("INSERT INTO projects (id,name,location,client,createdAt,units) VALUES (1,'P','','',1,'Metric')")
+            st.execute("INSERT INTO issues (id,projectId,title,description,location,priority,open,createdAt,dueDate,responsible) VALUES (1,1,'Crack','d','L3','High',1,1,'','Ana')")
+            st.execute("INSERT INTO photos (id,projectId,ownerType,ownerId,path,caption,takenAt,lat,lng,tzId,accuracyM,sha256,origPath) VALUES (1,1,'issue',1,'/p/1.jpg','cap',5,NULL,NULL,'',NULL,'','')")
+        }
+        migrate(c, "MIGRATION_4_5")
+        assertEquals(describe(createVersion(5)), describe(c))
+        assertEquals(listOf<Any?>("Crack", "Ana", "", "", "", ""), c.rows("SELECT title,responsible,whys,rootCause,correctiveAction,fishbone FROM issues").first())
+        assertEquals(listOf<Any?>("cap", "camera"), c.rows("SELECT caption,source FROM photos").first())
+        assertEquals(listOf<Any?>(""), c.rows("SELECT raciRoles FROM projects").first())
+    }
+
+    @Test fun fullChainFromTheFirstPilotReachesV5() {
+        val c = createVersion(1); seedV1(c)
+        migrate(c, "MIGRATION_1_2", "MIGRATION_2_3", "MIGRATION_3_4", "MIGRATION_4_5")
+        assertEquals(describe(createVersion(5)), describe(c))
+        assertTrue(c.rows("PRAGMA foreign_key_check").isEmpty())
+    }
+
     @Test fun cascadesAndForeignKeysBehaveAfterMigration() {
         val c = createVersion(1); seedV1(c); migrate(c, "MIGRATION_1_2", "MIGRATION_2_3")
         c.autoCommit = true // PRAGMA foreign_keys is a no-op inside an open transaction

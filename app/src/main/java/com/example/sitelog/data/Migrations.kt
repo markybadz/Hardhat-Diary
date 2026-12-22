@@ -77,3 +77,16 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE `photos` ADD COLUMN `origPath` TEXT NOT NULL DEFAULT ''")
     }
 }
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE issues ADD COLUMN whys TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE issues ADD COLUMN rootCause TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE issues ADD COLUMN correctiveAction TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE issues ADD COLUMN fishbone TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE projects ADD COLUMN raciRoles TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE photos ADD COLUMN source TEXT NOT NULL DEFAULT 'camera'")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `raci_rows` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, `activity` TEXT NOT NULL, `cells` TEXT NOT NULL DEFAULT '', `sort` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`projectId`) REFERENCES `projects`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_raci_rows_projectId` ON `raci_rows` (`projectId`)")
+    }
+}

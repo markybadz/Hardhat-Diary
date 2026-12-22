@@ -16,8 +16,8 @@ android {
         applicationId = "com.hardhatdiary.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.4.2"
+        versionCode = 8
+        versionName = "0.4.3"
     }
 
     // Release signing: put keystore.properties (storeFile, storePassword, keyAlias, keyPassword) in the
@@ -38,6 +38,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (ksFile.exists()) signingConfig = signingConfigs.getByName("release")
+        }
+        // Sideload test build: optimised like the Play build (debug builds feel slow), but signed with the debug key so it
+        // installs over earlier test APKs and keeps their data.
+        create("phone") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
         }
     }
     compileOptions {

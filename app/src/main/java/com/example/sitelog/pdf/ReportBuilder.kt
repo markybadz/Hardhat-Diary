@@ -107,34 +107,93 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
     /** Pixel width photos are drawn at. Android's PdfDocument stores bitmaps uncompressed-ish, so big reports use smaller images. */
     private var photoPx = 520
 
+    private var photoNo = 0
+    private val PHOTO_TEXT = 38f
+
     private fun photoGrid(photos: List<Photo>) {
         val cw = (W - 2 * M - 12f) / 2f
         val ch = cw * 0.75f
         var i = 0
         while (i < photos.size) {
-            ensure(ch + 28f)
+            ensure(ch + PHOTO_TEXT)
             for (col in 0..1) {
                 val p = photos.getOrNull(i + col) ?: break
                 val x = M + col * (cw + 12f)
+                c.drawRect(x, y, x + cw, y + ch, Paint().apply { color = Color.rgb(244, 244, 244) })
                 val bmp = decode(p.path, photoPx)
                 if (bmp != null) {
                     val s = minOf(cw / bmp.width, ch / bmp.height)
                     val dw = bmp.width * s; val dh = bmp.height * s
-                    c.drawBitmap(bmp, null, RectF(x, y, x + dw, y + dh), Paint(Paint.FILTER_BITMAP_FLAG))
+                    val left = x + (cw - dw) / 2f; val top = y + (ch - dh) / 2f
+                    c.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), Paint(Paint.FILTER_BITMAP_FLAG))
                     bmp.recycle()
                 }
-                val cap = buildString {
-                    append(DateUtil.stamp(p.takenAt, p.tzId))
-                    if (p.lat != null && p.lng != null) append(String.format(Locale.US, "  %.5f, %.5f", p.lat, p.lng))
-                    if (p.accuracyM != null) append(String.format(Locale.US, " +/-%.0fm", p.accuracyM))
-                }
-                c.drawText(cap, x, y + ch + 11f, tp(7f, grey))
-                val sub = listOfNotNull(p.sha256.takeIf { it.isNotBlank() }?.let { "SHA-256 ${it.take(12)}" }, p.caption.takeIf { it.isNotBlank() }?.take(50)).joinToString("  ")
-                if (sub.isNotBlank()) c.drawText(sub, x, y + ch + 21f, tp(7.5f, dark))
+                photoNo++
+                c.drawText(fit("Photo $photoNo" + if (p.caption.isNotBlank()) ": ${p.caption}" else "", tp(9f, dark, true), cw), x, y + ch + 12f, tp(9f, dark, true))
+                val place = if (p.lat != null && p.lng != null) String.format(Locale.US, "  %.5f, %.5f", p.lat, p.lng) +
+                    (p.accuracyM?.let { String.format(Locale.US, " +/-%.0fm", it) } ?: "") else ""
+                // Imported pictures say where their date came from; they never borrow the import time.
+                val taken = if (p.source == "camera") DateUtil.stamp(p.takenAt, p.tzId) + place
+                    else PhotoStamp.imported(p.takenAt, p.lat, p.lng, p.source == "gallery_manual", p.tzId)
+                c.drawText(fit(taken, tp(7f, grey), cw), x, y + ch + 22f, tp(7f, grey))
+                if (p.sha256.isNotBlank()) c.drawText("SHA-256 ${p.sha256.take(12)}", x, y + ch + 31f, tp(6.5f, grey))
             }
-            y += ch + 28f
+            y += ch + PHOTO_TEXT
             i += 2
         }
+    }
+
+    private fun fit(s: String, p: Paint, width: Float): String {
+        val n = p.breakText(s, true, width, null)
+        return if (n >= s.length) s else s.take((n - 1).coerceAtLeast(0)) + "\u2026"
+    }
+
+    /** 5 Whys, root cause, corrective action and the fishbone drawing, when the issue has them. */
+    private fun rootCause(i: Issue) {
+        if (!RootCause.hasAnalysis(i)) return
+        val whys = RootCause.decodeWhys(i.whys).filter { it.isNotBlank() }
+        if (whys.isNotEmpty()) {
+            text("5 Whys", tp(9f, grey, true), 1f)
+            whys.forEachIndexed { n, w -> text("Why ${n + 1}: $w", tp(9.5f), 1f) }
+        }
+        if (i.rootCause.isNotBlank()) text("Root cause: ${i.rootCause}", tp(10f, dark, true), 2f)
+        if (i.correctiveAction.isNotBlank()) text("Corrective action: ${i.correctiveAction}", tp(10f), 2f)
+        val causes = RootCause.decodeFishbone(i.fishbone)
+        if (causes.values.any { it.isNotEmpty() }) {
+            val w = W - 2 * M
+            val unit = w / 1100f
+            ensure(190f * unit + 22f)
+            text("Fishbone (cause and effect)", tp(9f, grey, true), 2f)
+            FishboneDrawer.draw(c, M, y, w, 190f * unit, i.title.ifBlank { "Problem" }, causes, unit)
+            y += 190f * unit + 6f
+            causes.filterValues { it.size > RootCause.MAX_CAUSES_SHOWN }.forEach { (cat, list) ->
+                text("$cat, further causes: " + list.drop(RootCause.MAX_CAUSES_SHOWN).joinToString("; "), tp(8.5f, grey), 1f)
+            }
+        }
+    }
+
+    private fun raciSection(project: Project, rows: List<RaciRow>) {
+        val roles = Raci.roles(project.raciRoles)
+        if (roles.isEmpty() || rows.isEmpty()) return
+        ensure(100f)
+        heading("RACI responsibility matrix")
+        val first = 170f
+        val rw = (W - 2 * M - first) / roles.size
+        fun line(label: String, cells: List<String>, header: Boolean) {
+            val paint = tp(if (header) 8f else 9f, if (header) grey else dark, header)
+            ensure(18f)
+            c.drawText(fit(label, paint, first - 6f), M, y + 11f, paint)
+            cells.forEachIndexed { n, v ->
+                val cp = tp(if (header) 7.5f else 10f, if (header) grey else dark, true).apply { textAlign = Paint.Align.CENTER }
+                c.drawText(fit(v, cp, rw - 4f), M + first + rw * n + rw / 2f, y + 11f, cp)
+            }
+            c.drawLine(M, y + 16f, W - M, y + 16f, Paint().apply { color = Color.rgb(210, 210, 210); strokeWidth = 0.5f })
+            y += 18f
+        }
+        line("Activity", roles, true)
+        rows.forEach { line(it.activity, Raci.cells(it.cells, roles.size), false) }
+        y += 4f
+        text(Raci.LEGEND.joinToString("    "), tp(8f, grey), 1f)
     }
 
     /** Decodes at reduced size, then scales to exactly [maxPx] wide so the PDF never embeds more pixels than it shows. */
@@ -170,6 +229,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         val inspections = dao.inspectionsAsc(projectId).filter { !weekly || it.date in weekAgo..today }
         val inspItems = inspections.associateWith { dao.itemsOnce(it.id) }
         val photoCount = dao.allPhotos(projectId).size
+        photoNo = 0
         photoPx = if (photoCount > 150) 300 else if (photoCount > 60) 380 else 520
         val kpi = KpiCalc.compute(issues, pm, milestones, dao.allItemsOnce(projectId), allEntries, today, weekAgo)
         footer = "${project.name} - ${if (weekly) "Weekly" else "Full"} site report"
@@ -199,7 +259,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
             val body = 6f + 18f + listOf("Work done" to e.workDone, "Equipment on site" to e.equipment, "Notes / delays / instructions" to e.notes)
                 .filter { it.second.isNotBlank() }.sumOf { (measure(it.first, tp(9f, grey, true), 1f) + measure(it.second, tp(10.5f))).toDouble() }.toFloat()
             // Capped at one page so a very long entry still flows normally.
-            return minOf(body + if (hasPhotos) ((W - 2 * M - 12f) / 2f) * 0.75f + 28f else 0f, H - 2 * 48f)
+            return minOf(body + if (hasPhotos) ((W - 2 * M - 12f) / 2f) * 0.75f + PHOTO_TEXT else 0f, H - 2 * 48f)
         }
         // Keep the section heading with its first entry.
         entries.firstOrNull()?.let { ensure(40f + reserve(it, dao.photosOnce("entry", it.id).isNotEmpty())) }
@@ -228,6 +288,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
                 c.drawText("${i.date}  ${i.pack}", M, y + 11f, tp(11f, dark, true))
                 c.drawText("Inspector: ${i.inspector.ifBlank { "-" }}   Compliance: ${comp?.let { "$it%" } ?: "n/a"}", M + 280f, y + 11f, tp(9f, grey))
                 y += 17f
+                text(listOf("Compliant", "Non-compliant", "N/A", "Not inspected").joinToString("   ") { r -> "$r: ${items.count { it.result == r }}" }, tp(9f, grey), 1f)
                 items.filter { it.result == "Non-compliant" }.forEach { text("Non-compliant: ${it.text}" + if (it.note.isNotBlank()) " (${it.note})" else "", tp(9.5f, Color.rgb(185, 28, 28)), 1f) }
                 if (i.notes.isNotBlank()) text(i.notes, tp(9.5f), 1f)
                 val ph = dao.photosOnce("inspection", i.id)
@@ -248,6 +309,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
             val meta = listOfNotNull(i.location.takeIf { it.isNotBlank() }?.let { "Location: $it" }, i.responsible.takeIf { it.isNotBlank() }?.let { "Responsible: $it" }, i.dueDate.takeIf { it.isNotBlank() }?.let { "Due: $it" })
             if (meta.isNotEmpty()) text(meta.joinToString("   "), tp(9.5f, grey), 1f)
             if (i.description.isNotBlank()) text(i.description, tp(10f), 2f)
+            rootCause(i)
             val ph = dao.photosOnce("issue", i.id)
             if (ph.isNotEmpty()) photoGrid(ph)
             y += 6f
@@ -272,6 +334,8 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
                 if (kind == "CHANGE" && (p.timeDays != 0 || p.costNote.isNotBlank())) text("Impact: ${p.timeDays} days, ${p.costNote.ifBlank { "cost not stated" }}", tp(8.5f, grey), 1f)
             }
         }
+
+        raciSection(project, dao.raciOnce(projectId))
 
         ensure(100f)
         y += 12f

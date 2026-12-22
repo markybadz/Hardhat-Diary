@@ -11,6 +11,8 @@ data class Project(
     val client: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue = "'Metric'") val units: String = "Metric", // Metric or Imperial
+    /** RACI column headings, comma separated (at most 6). Empty until the user opens the RACI tab. */
+    @ColumnInfo(defaultValue = "''") val raciRoles: String = "",
 )
 
 @Entity(tableName = "diary", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
@@ -38,6 +40,12 @@ data class Issue(
     val createdAt: Long = System.currentTimeMillis(),
     @ColumnInfo(defaultValue = "''") val dueDate: String = "",
     @ColumnInfo(defaultValue = "''") val responsible: String = "",
+    /** 5 Whys as a JSON array of up to 5 strings (see [RootCause]). */
+    @ColumnInfo(defaultValue = "''") val whys: String = "",
+    @ColumnInfo(defaultValue = "''") val rootCause: String = "",
+    @ColumnInfo(defaultValue = "''") val correctiveAction: String = "",
+    /** Fishbone causes as a JSON object: category -> list of causes (see [RootCause]). */
+    @ColumnInfo(defaultValue = "''") val fishbone: String = "",
 )
 
 /**
@@ -115,6 +123,18 @@ data class Photo(
     @ColumnInfo(defaultValue = "''") val sha256: String = "",
     /** Untouched camera original with its own EXIF. Empty for photos taken before 0.4. */
     @ColumnInfo(defaultValue = "''") val origPath: String = "",
+    /** "camera" (stamped by the app when taken), "gallery" (imported, date and GPS only if the file carried them) or "gallery_manual" (date typed in by the user). takenAt = 0 means no date. */
+    @ColumnInfo(defaultValue = "'camera'") val source: String = "camera",
+)
+
+/** One activity row of a project's RACI matrix. [cells] is "R,A,,I" aligned with the project's roles. */
+@Entity(tableName = "raci_rows", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
+data class RaciRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val activity: String,
+    @ColumnInfo(defaultValue = "''") val cells: String = "",
+    @ColumnInfo(defaultValue = "0") val sort: Int = 0,
 )
 
 @Dao
@@ -188,11 +208,17 @@ interface SiteDao {
         OR ownerType NOT IN ('entry','issue','inspection')""") suspend fun orphanPhotos(): List<Photo>
     @Query("DELETE FROM photos WHERE id = :id") suspend fun deletePhoto(id: Long)
     @Query("DELETE FROM photos WHERE ownerType = :type AND ownerId = :id") suspend fun deletePhotosOf(type: String, id: Long)
+
+    @Query("SELECT * FROM raci_rows WHERE projectId = :pid ORDER BY sort, id") fun raciRows(pid: Long): Flow<List<RaciRow>>
+    @Query("SELECT * FROM raci_rows WHERE projectId = :pid ORDER BY sort, id") suspend fun raciOnce(pid: Long): List<RaciRow>
+    @Insert suspend fun insert(r: RaciRow): Long
+    @Update suspend fun update(r: RaciRow)
+    @Query("DELETE FROM raci_rows WHERE id = :id") suspend fun deleteRaci(id: Long)
 }
 
 data class PhotoCount(val ownerId: Long, val n: Int)
 
-@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class], version = 4, exportSchema = true)
+@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class, RaciRow::class], version = 5, exportSchema = true)
 abstract class SiteDb : RoomDatabase() {
     abstract fun dao(): SiteDao
 }

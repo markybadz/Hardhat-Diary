@@ -86,6 +86,37 @@ object PhotoTools {
 
     fun currentTzId(): String = TimeZone.getDefault().id
 
+    /**
+     * Copies a picked gallery image into app storage and stamps it honestly: date and GPS come only from the file's own
+     * EXIF data (Android's photo picker may remove location). Returns null if the file cannot be read as an image.
+     */
+    fun importGallery(ctx: Context, uri: android.net.Uri, projectId: Long, ownerType: String, ownerId: Long): Photo? {
+        val orig = File(File(ctx.filesDir, "photos_orig").apply { mkdirs() }, "IMP_${System.currentTimeMillis()}_${(1000..9999).random()}.jpg")
+        var stamped: File? = null
+        return runCatching {
+            ctx.contentResolver.openInputStream(uri)!!.use { i -> orig.outputStream().use { i.copyTo(it) } }
+            val exif = ExifInterface(orig.path)
+            val tz = currentTzId()
+            val taken = PhotoStamp.parseExifDate(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL), tz)
+            val ll = exif.latLong
+            val hash = BackupFormat.sha256(orig)
+            val dest = stampedFileFor(ctx, orig).also { stamped = it }
+            createStamped(orig, dest, PhotoStamp.imported(taken, ll?.get(0), ll?.get(1), false, tz))
+            Photo(projectId = projectId, ownerType = ownerType, ownerId = ownerId, path = dest.path, takenAt = taken,
+                lat = ll?.get(0), lng = ll?.get(1), tzId = tz, sha256 = hash, origPath = orig.path, source = "gallery")
+        }.getOrElse { orig.delete(); stamped?.delete(); null }
+    }
+
+    /** Re-stamps an imported photo with a date the user typed. Returns the photo unchanged if it cannot be done. */
+    fun setTypedDate(p: Photo, date: String): Photo {
+        val tz = p.tzId.ifBlank { currentTzId() }
+        val taken = PhotoStamp.parseTypedDate(date, tz)
+        val orig = File(p.origPath)
+        if (p.source == "camera" || taken == 0L || !orig.exists()) return p
+        val ok = runCatching { createStamped(orig, File(p.path), PhotoStamp.imported(taken, p.lat, p.lng, true, tz)) }.isSuccess
+        return if (ok) p.copy(takenAt = taken, tzId = tz, source = "gallery_manual") else p
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun currentLocation(ctx: Context): Location? {
         val granted = ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) == 0 ||

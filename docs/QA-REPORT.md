@@ -63,3 +63,14 @@ PASS = implemented and tested. PARTIAL = implemented, only partly verified. NOT 
 ## 0.4.2 (Play package) status
 - PASS: debug build, 35 JVM unit tests (adds parsing of the weather response), `lintRelease` 0 errors, release AAB signed with the upload key, no debuggable flag, R8 mapping file included.
 - NOT TESTED: the weather button on any device (needs GPS and internet), the new launcher icon on a device, light and dark themes on all screens, Android 12 to 16, physical phone.
+
+## 0.4.3 (guidelines, RACI, 5 Whys, fishbone, gallery photos)
+
+| Item | Status | Evidence / limit |
+|---|---|---|
+| Database upgrade 4 to 5 (and 1 to 5) keeps data | PARTIAL | `MigrationSqlTest` PASS on JVM SQLite against Room's exported schema. The Room device test is written, NOT RUN |
+| RACI checks, 5 Whys and fishbone storage, honest imported-photo dates, old backups still validate | PASS (unit) | `ToolsTest`; 45 JVM tests pass in total |
+| Backup, restore, CSV and PDF include the new data | NOT TESTED on device | Compiles; the extended `BackupRestoreTest` and `ReportStressTest` were not run |
+| New screens, photo picker, fishbone drawing, PDF layout | NOT TESTED | The Android 11 software emulator booted but its system process crashed before any test could run |
+| Optimised test APK (R8, debug key) | NOT TESTED | Builds and carries the same signing key as earlier test APKs |
+| Target API 36 | PASS (build) | Play Console Help checked 2026-12-22: API 36 required from 2026-08-31. Newer stable API levels exist and are not required |
