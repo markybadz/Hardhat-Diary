@@ -15,7 +15,7 @@ Do the steps in this order. Everything marked **YOU** needs your Google account 
 1. Open the repo on GitHub, **Settings > Pages**.
 2. Under **Build and deployment**, Source = **Deploy from a branch**. Branch = **main**, folder = **/docs**. Press **Save**.
 3. Wait one to two minutes, then open `https://markybadz.github.io/Hardhat-Diary/privacy.html` and check it loads.
-4. First edit `docs/privacy.html` on GitHub (pencil icon): replace `[CONTACT EMAIL]` with the email you want public, and commit. The policy is not ready to publish until you do.
+4. The contact email in `docs/privacy.html` is already set to `mark.badiola.photos@gmail.com`.
 
 ## Step 1. Developer account (YOU, one time)
 - Sign up at play.google.com/console (one-time fee of USD 25) and verify your identity.
