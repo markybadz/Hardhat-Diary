@@ -1,6 +1,6 @@
 # Play Console upload checklist (Hardhat Diary 0.3)
 
-The signed bundle is `release/HardhatDiary-0.3.1.aab` (applicationId `com.hardhatdiary.app`, versionCode 4, targetSdk 36, R8 on). **Test the release build on a real phone before uploading** (install via bundletool or use the debug APK of the same code, then smoke-test camera, report, backup and restore).
+The signed bundle is `release/HardhatDiary-0.4.0.aab` (applicationId `com.hardhatdiary.app`, versionCode 5, targetSdk 36, R8 on). **Test the release build on a real phone before uploading** (install via bundletool or use the debug APK of the same code, then smoke-test camera, report, backup and restore).
 
 **Before the first upload**
 1. The applicationId is permanent once uploaded. Confirm it (change `applicationId` in `app/build.gradle.kts` and rebuild if not).
