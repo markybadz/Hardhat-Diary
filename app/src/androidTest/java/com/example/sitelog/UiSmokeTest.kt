@@ -48,7 +48,7 @@ class UiSmokeTest {
     @Test fun diaryInspectionMinutesRaciAndGuideOpen() {
         newProject()
         tab("Diary"); tap("New diary entry"); waitFor("Save and close"); back()
-        tab("Inspect"); tap("New inspection"); tap("General site safety"); back()
+        tab("Inspect"); tap("New inspection"); tap("General site safety"); waitFor("Save and close"); back()
         tab("Minutes"); tap("New minutes"); waitFor("Share PDF"); back()
         tab("RACI"); tap("Load typical construction example"); waitFor("Add activity")
         tab("Overview")
