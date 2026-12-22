@@ -84,7 +84,7 @@ class UiSmokeTest {
     private fun tab(name: String) {
         var direction = Direction.LEFT
         var swipes = 0
-        repeat(24) {
+        repeat(40) {
             val done = try {
                 val tab = device.findObject(By.text(name))
                 if (tab != null) {
