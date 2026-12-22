@@ -42,6 +42,13 @@ class UiSmokeTest {
         return name
     }
 
+    @Test fun diagRepeat() {
+        repeat(8) { n ->
+            android.util.Log.w("HHNAV", "---- round $n")
+            newProject(); tab("Issues"); tap("New issue"); waitFor("Title"); back(); back()
+        }
+    }
+
     @Test fun everyTabOpens() {
         newProject()
         listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report").forEach { tab(it) }

@@ -36,7 +36,9 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     fun addProject(name: String, location: String, client: String, units: String, onDone: (Long) -> Unit) = viewModelScope.launch {
-        onDone(dao.insert(Project(name = name.trim(), location = location.trim(), client = client.trim(), units = units)))
+        android.util.Log.w("HHNAV", "project click vm=${hashCode()}")
+        val id = dao.insert(Project(name = name.trim(), location = location.trim(), client = client.trim(), units = units))
+        android.util.Log.w("HHNAV", "project inserted $id"); onDone(id); android.util.Log.w("HHNAV", "project onDone returned")
     }
     fun updateProject(p: Project) = viewModelScope.launch { dao.update(p) }
     fun deleteProject(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { deleteFiles(store.deleteProject(id)) } }
@@ -160,7 +162,9 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteEntry(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { deleteFiles(store.deleteEntry(id)) } }
 
     fun newIssue(projectId: Long, onDone: (Long) -> Unit) = viewModelScope.launch {
-        onDone(dao.insert(Issue(projectId = projectId, title = "")))
+        android.util.Log.w("HHNAV", "issue click vm=${hashCode()}")
+        val id = dao.insert(Issue(projectId = projectId, title = ""))
+        android.util.Log.w("HHNAV", "issue inserted $id"); onDone(id); android.util.Log.w("HHNAV", "issue onDone returned")
     }
     fun saveIssue(i: Issue) = viewModelScope.launch { writeLock.withLock { dao.update(i) } }
     fun deleteIssue(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { deleteFiles(store.deleteIssue(id)) } }

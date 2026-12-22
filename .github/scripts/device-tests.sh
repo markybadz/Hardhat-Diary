@@ -7,6 +7,7 @@ status=0
 ./gradlew connectedDebugAndroidTest --stacktrace || status=1
 python3 .github/scripts/annotate.py "app/build/outputs/androidTest-results/**/*.xml"
 
+echo "::notice title=NAV::$(adb logcat -d -s HHNAV:W | grep -B30 -A3 'round' | tail -45 | sed -E 's/^.{6}//; s/ +[0-9]+ +[0-9]+ W HHNAV *:/ /' | tr '\n' ';' | cut -c1-3500)"
 adb logcat -c
 adb install -r app/build/outputs/apk/phone/app-phone.apk || status=1
 adb shell am start -W -n com.hardhatdiary.app/com.example.sitelog.MainActivity || status=1
