@@ -1,3 +1,4 @@
+import java.io.IOException
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Properties
@@ -75,7 +76,17 @@ val fetchSherpa = tasks.register("fetchSherpa") {
         val expected = "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471"
         if (!sherpaAar.exists() || sha() != expected) {
             sherpaAar.parentFile.mkdirs()
-            URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/${sherpaAar.name}").openStream().use { i -> sherpaAar.outputStream().use { i.copyTo(it) } }
+            val url = URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/${sherpaAar.name}")
+            for (attempt in 1..5) {
+                try {
+                    url.openStream().use { i -> sherpaAar.outputStream().use { i.copyTo(it) } }
+                    break
+                } catch (e: IOException) {
+                    if (attempt == 5) throw e
+                    logger.warn("Download failed (${e.message}), retrying")
+                    Thread.sleep(5_000L * attempt)
+                }
+            }
             check(sha() == expected) { "Checksum mismatch for ${sherpaAar.name}" }
         }
     }
