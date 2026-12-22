@@ -3,7 +3,7 @@ name: Android tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, ci-trial]
   workflow_dispatch:
 
 # Read-only: this workflow needs no secrets and no signing key.
