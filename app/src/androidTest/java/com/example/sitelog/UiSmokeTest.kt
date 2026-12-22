@@ -76,7 +76,7 @@ class UiSmokeTest {
         var direction = Direction.LEFT
         var swipes = 0
         repeat(24) {
-            val done = fresh {
+            val done = try {
                 val tab = device.findObject(By.text(name))
                 if (tab != null) {
                     tab.click(); device.waitForIdle(); SystemClock.sleep(400)
@@ -91,6 +91,8 @@ class UiSmokeTest {
                     SystemClock.sleep(600)
                     false
                 }
+            } catch (e: StaleObjectException) {
+                SystemClock.sleep(600); false
             }
             device.waitForIdle()
             if (done) return
@@ -113,7 +115,12 @@ class UiSmokeTest {
         device.pressBack(); device.waitForIdle()
         if (device.wait(Until.hasObject(By.text(target)), 10_000)) return
         val after = focused()
-        if (pkg !in before || pkg !in after) { closeOtherAppsNotResponding(); device.pressBack(); device.waitForIdle() }
+        if (pkg !in before || pkg !in after) {
+            closeOtherAppsNotResponding()
+            // Never press again if that would leave a screen the first press already reached.
+            if (device.hasObject(By.text(target))) return
+            if (!device.hasObject(By.text("Projects"))) { device.pressBack(); device.waitForIdle() }
+        }
         waitFor(By.text(target), "\"$target\" after back (focus before: $before; after: $after; keyboard: ${keyboardShown()})")
     }
 
