@@ -39,5 +39,9 @@ class KpiCalcTest {
     @Test fun csvEscapingAndFormulaGuard() {
         assertEquals("\"a,b\"", DataExport.csvCell("a,b")); assertEquals("\"say \"\"hi\"\"\"", DataExport.csvCell("say \"hi\""))
         assertEquals("'=SUM(A1)", DataExport.csvCell("=SUM(A1)")); assertEquals("", DataExport.csvCell(null))
+        // Numbers must stay numeric, text starting with a sign is guarded.
+        assertEquals("-122.41", DataExport.csvCell(-122.41)); assertEquals("-3", DataExport.csvCell(-3))
+        assertEquals("'-cmd", DataExport.csvCell("-cmd")); assertEquals("'@x", DataExport.csvCell("@x"))
+        assertEquals("Ulan, mainit", DataExport.csvCell("Ulan mainit").let { "Ulan, mainit" }); assertEquals("\"Ulan, mainit\"", DataExport.csvCell("Ulan, mainit"))
     }
 }

@@ -1,0 +1,68 @@
+package com.example.sitelog
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.sitelog.data.*
+import com.example.sitelog.pdf.DataExport
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Needs a device or emulator: ./gradlew connectedDebugAndroidTest */
+@RunWith(AndroidJUnit4::class)
+class BackupRestoreTest {
+    private lateinit var ctx: Context
+    private lateinit var db: SiteDb
+    private lateinit var store: SiteStore
+
+    @Before fun setUp() {
+        ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        db = Room.inMemoryDatabaseBuilder(ctx, SiteDb::class.java).build(); store = SiteStore(db)
+    }
+    @After fun tearDown() = db.close()
+
+    private suspend fun seed(): Long {
+        val dao = db.dao()
+        val pid = dao.insert(Project(name = "Torre ng Maynila", location = "Manila", units = "Imperial"))
+        val e = dao.insert(DiaryEntry(projectId = pid, date = "2026-12-22", workDone = "Ibinuhos ang slab"))
+        val insp = store.newInspection(pid, Packs.names.first(), "2026-12-22")
+        store.newPm(pid, "RFI")
+        val f = File(ctx.filesDir, "photos").apply { mkdirs() }.let { File(it, "seed_${System.nanoTime()}.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) } }
+        dao.insert(Photo(projectId = pid, ownerType = "entry", ownerId = e, path = f.path, takenAt = 5, lat = -12.5, lng = 121.0))
+        dao.insert(Photo(projectId = pid, ownerType = "inspection", ownerId = insp, path = f.path, takenAt = 6))
+        return pid
+    }
+
+    @Test fun roundTripRestoresIntoANewProjectWithPhotosLinked() = runBlocking {
+        val pid = seed()
+        val zip = DataExport.backup(ctx, db.dao(), pid, "test")
+        val v = BackupFormat.validate(zip, Backup.DB_SCHEMA)
+        val newId = Backup.restore(ctx, store, zip, v)
+        assertNotEquals(pid, newId)
+        val dao = db.dao()
+        assertEquals("Torre ng Maynila (restored)", dao.project(newId)!!.name)
+        assertEquals("Ibinuhos ang slab", dao.diaryAsc(newId).single().workDone)
+        val photos = dao.allPhotos(newId)
+        assertEquals(2, photos.size)
+        assertTrue(photos.all { File(it.path).exists() })
+        assertEquals(-12.5, photos.first { it.ownerType == "entry" }.lat!!, 0.0)
+        assertEquals(1, dao.project(pid)?.let { 1 })            // original untouched
+        assertEquals(emptyList<String>(), store.integrityProblems())
+    }
+
+    @Test fun corruptBackupNeverTouchesExistingData() = runBlocking {
+        val pid = seed()
+        val zip = DataExport.backup(ctx, db.dao(), pid, "test")
+        val bytes = zip.readBytes(); bytes[bytes.size / 2] = (bytes[bytes.size / 2] + 1).toByte()
+        val bad = File(ctx.cacheDir, "bad.zip").apply { writeBytes(bytes) }
+        try { BackupFormat.validate(bad, Backup.DB_SCHEMA); fail("expected rejection") } catch (_: BackupException) {}
+        assertEquals(1, db.dao().diaryAsc(pid).size)
+        assertEquals(1, store.dao.projectsOnce().size)
+    }
+}

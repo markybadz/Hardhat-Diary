@@ -13,7 +13,7 @@ data class Project(
     @ColumnInfo(defaultValue = "'Metric'") val units: String = "Metric", // Metric or Imperial
 )
 
-@Entity(tableName = "diary", indices = [Index("projectId")])
+@Entity(tableName = "diary", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
 data class DiaryEntry(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectId: Long,
@@ -23,9 +23,10 @@ data class DiaryEntry(
     val workDone: String = "",
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "''") val equipment: String = "",
 )
 
-@Entity(tableName = "issues", indices = [Index("projectId")])
+@Entity(tableName = "issues", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
 data class Issue(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectId: Long,
@@ -44,7 +45,7 @@ data class Issue(
  * kind: RFI, RISK or CHANGE. For RISK, probability and impact are 1..5 (score = p * i).
  * response holds the RFI answer, the risk mitigation, or the change decision note.
  */
-@Entity(tableName = "pm_items", indices = [Index("projectId", "kind")])
+@Entity(tableName = "pm_items", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId", "kind")])
 data class PmItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectId: Long,
@@ -63,7 +64,7 @@ data class PmItem(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-@Entity(tableName = "milestones", indices = [Index("projectId")])
+@Entity(tableName = "milestones", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
 data class Milestone(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectId: Long,
@@ -72,7 +73,7 @@ data class Milestone(
     val percent: Int = 0,
 )
 
-@Entity(tableName = "inspections", indices = [Index("projectId")])
+@Entity(tableName = "inspections", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
 data class Inspection(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectId: Long,
@@ -84,7 +85,7 @@ data class Inspection(
 )
 
 /** result: Compliant, Non-compliant, N/A, Not inspected. */
-@Entity(tableName = "inspection_items", indices = [Index("inspectionId")])
+@Entity(tableName = "inspection_items", foreignKeys = [ForeignKey(entity = Inspection::class, parentColumns = ["id"], childColumns = ["inspectionId"], onDelete = ForeignKey.CASCADE)], indices = [Index("inspectionId")])
 data class InspectionItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val inspectionId: Long,
@@ -95,7 +96,7 @@ data class InspectionItem(
 )
 
 /** ownerType is "entry" or "issue". */
-@Entity(tableName = "photos", indices = [Index("projectId"), Index("ownerType", "ownerId")])
+@Entity(tableName = "photos", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId"), Index("ownerType", "ownerId")])
 data class Photo(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val projectId: Long,
@@ -106,11 +107,20 @@ data class Photo(
     val takenAt: Long,
     val lat: Double? = null,
     val lng: Double? = null,
+    /** Time zone the phone was set to when the photo was taken, e.g. Asia/Manila. */
+    @ColumnInfo(defaultValue = "''") val tzId: String = "",
+    /** Horizontal accuracy of the GPS fix in metres, if the phone reported one. */
+    val accuracyM: Double? = null,
+    /** SHA-256 of the original camera file (kept in [origPath]). Reference only, not proof of authenticity. */
+    @ColumnInfo(defaultValue = "''") val sha256: String = "",
+    /** Untouched camera original with its own EXIF. Empty for photos taken before 0.4. */
+    @ColumnInfo(defaultValue = "''") val origPath: String = "",
 )
 
 @Dao
 interface SiteDao {
     @Query("SELECT * FROM projects ORDER BY createdAt DESC") fun projects(): Flow<List<Project>>
+    @Query("SELECT * FROM projects") suspend fun projectsOnce(): List<Project>
     @Query("SELECT * FROM projects WHERE id = :id") suspend fun project(id: Long): Project?
     @Query("SELECT * FROM projects WHERE id = :id") fun projectFlow(id: Long): Flow<Project?>
     @Insert suspend fun insert(p: Project): Long
@@ -126,6 +136,7 @@ interface SiteDao {
 
     @Query("SELECT * FROM issues WHERE projectId = :pid ORDER BY open DESC, createdAt DESC") fun issues(pid: Long): Flow<List<Issue>>
     @Query("SELECT * FROM issues WHERE projectId = :pid ORDER BY createdAt ASC") suspend fun issuesAsc(pid: Long): List<Issue>
+    @Query("SELECT COUNT(*) FROM issues WHERE projectId = :pid AND title = :title AND open = 1") suspend fun openIssueCount(pid: Long, title: String): Int
     @Query("SELECT * FROM issues WHERE id = :id") suspend fun issue(id: Long): Issue?
     @Insert suspend fun insert(i: Issue): Long
     @Update suspend fun update(i: Issue)
@@ -167,13 +178,21 @@ interface SiteDao {
     @Query("SELECT * FROM photos WHERE projectId = :pid ORDER BY takenAt") suspend fun allPhotos(pid: Long): List<Photo>
     @Insert suspend fun insert(p: Photo): Long
     @Update suspend fun update(p: Photo)
+    @Query("SELECT path FROM photos UNION SELECT origPath FROM photos WHERE origPath != ''") suspend fun allPhotoPaths(): List<String>
+    @Query("SELECT sha256 FROM photos WHERE projectId = :pid AND sha256 != ''") suspend fun hashesOf(pid: Long): List<String>
+    @Query("SELECT path FROM photos WHERE projectId = :pid UNION SELECT origPath FROM photos WHERE projectId = :pid AND origPath != ''") suspend fun photoPathsOf(pid: Long): List<String>
+    /** Photos whose owner row (diary entry, issue or inspection) no longer exists. */
+    @Query("""SELECT * FROM photos WHERE (ownerType = 'entry' AND ownerId NOT IN (SELECT id FROM diary))
+        OR (ownerType = 'issue' AND ownerId NOT IN (SELECT id FROM issues))
+        OR (ownerType = 'inspection' AND ownerId NOT IN (SELECT id FROM inspections))
+        OR ownerType NOT IN ('entry','issue','inspection')""") suspend fun orphanPhotos(): List<Photo>
     @Query("DELETE FROM photos WHERE id = :id") suspend fun deletePhoto(id: Long)
     @Query("DELETE FROM photos WHERE ownerType = :type AND ownerId = :id") suspend fun deletePhotosOf(type: String, id: Long)
 }
 
 data class PhotoCount(val ownerId: Long, val n: Int)
 
-@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class], version = 2, exportSchema = true)
+@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class], version = 4, exportSchema = true)
 abstract class SiteDb : RoomDatabase() {
     abstract fun dao(): SiteDao
 }

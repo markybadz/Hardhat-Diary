@@ -13,7 +13,8 @@ import java.util.*
 
 /** Builds a multi-page A4 PDF site report from diary entries, photos and the issue list. */
 class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
-    private val W = 595; private val H = 842; private val M = 40f
+    // A4 for metric projects, US Letter for imperial. 40pt margins keep everything inside the printable area of office printers.
+    private var W = 595; private var H = 842; private val M = 40f
     private val doc = PdfDocument()
     private lateinit var page: PdfDocument.Page
     private lateinit var c: Canvas
@@ -23,7 +24,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
 
     private val amber = Color.rgb(217, 119, 6)
     private val dark = Color.rgb(31, 41, 55)
-    private val grey = Color.rgb(107, 114, 128)
+    private val grey = Color.rgb(75, 85, 99) // dark enough to stay readable on a grayscale laser print
     private fun tp(size: Float, color: Int = dark, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color; textSize = size; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     }
@@ -37,10 +38,10 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
     }
     private fun drawFooter() {
         val p = tp(8f, grey)
-        c.drawText(footer, M, H - 20f, p)
-        c.drawText("Page $pageNo", W - M - p.measureText("Page $pageNo"), H - 20f, p)
+        c.drawText(footer, M, H - 28f, p)
+        c.drawText("Page $pageNo", W - M - p.measureText("Page $pageNo"), H - 28f, p)
     }
-    private fun ensure(h: Float) { if (y + h > H - 40f) newPage() }
+    private fun ensure(h: Float) { if (y + h > H - 48f) newPage() }
 
     private fun text(s: String, paint: TextPaint, gap: Float = 4f) {
         if (s.isBlank()) return
@@ -60,7 +61,8 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         y += gap
     }
     private fun tile(x: Float, w: Float, value: String, label: String, warn: Boolean = false) {
-        val bg = Paint().apply { color = if (warn) Color.rgb(254, 226, 226) else Color.rgb(254, 243, 199) }
+        // Outlined, not filled: saves ink and prints cleanly in black and white.
+        val bg = Paint().apply { color = if (warn) Color.rgb(185, 28, 28) else Color.rgb(120, 113, 108); style = Paint.Style.STROKE; strokeWidth = if (warn) 1.5f else 0.8f }
         c.drawRoundRect(RectF(x, y, x + w, y + 46f), 6f, 6f, bg)
         c.drawText(value, x + 8f, y + 24f, tp(18f, if (warn) Color.rgb(185, 28, 28) else dark, true))
         c.drawText(label, x + 8f, y + 38f, tp(8f, grey))
@@ -74,11 +76,17 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         c.drawRoundRect(RectF(M, y + 14f, M + w * pct.coerceIn(0, 100) / 100f, y + 20f), 3f, 3f, Paint().apply { color = amber })
         y += 28f
     }
+    /** One table row; every cell wraps to as many lines as it needs (up to 4) and the row grows to fit. */
     private fun row(cols: List<Pair<String, Float>>, paint: TextPaint) {
-        ensure(16f)
+        val layouts = cols.map { (t, w) ->
+            val txt = t.ifBlank { "-" }
+            StaticLayout.Builder.obtain(txt, 0, txt.length, paint, (w - 6f).toInt().coerceAtLeast(10)).setMaxLines(4).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
+        }
+        val h = layouts.maxOf { it.height }.toFloat() + 4f
+        ensure(h)
         var x = M
-        for ((t, w) in cols) { c.drawText(t.take((w / (paint.textSize * 0.5f)).toInt()), x, y + 11f, paint); x += w }
-        y += 15f
+        layouts.forEachIndexed { i, l -> c.save(); c.translate(x, y); l.draw(c); c.restore(); x += cols[i].second }
+        y += h
     }
     private fun heading(s: String) {
         ensure(40f)
@@ -89,6 +97,9 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         y += 8f
     }
 
+    /** Pixel width photos are drawn at. Android's PdfDocument stores bitmaps uncompressed-ish, so big reports use smaller images. */
+    private var photoPx = 520
+
     private fun photoGrid(photos: List<Photo>) {
         val cw = (W - 2 * M - 12f) / 2f
         val ch = cw * 0.75f
@@ -98,7 +109,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
             for (col in 0..1) {
                 val p = photos.getOrNull(i + col) ?: break
                 val x = M + col * (cw + 12f)
-                val bmp = decode(p.path, cw.toInt() * 3)
+                val bmp = decode(p.path, photoPx)
                 if (bmp != null) {
                     val s = minOf(cw / bmp.width, ch / bmp.height)
                     val dw = bmp.width * s; val dh = bmp.height * s
@@ -106,11 +117,13 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
                     bmp.recycle()
                 }
                 val cap = buildString {
-                    append(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(p.takenAt)))
+                    append(DateUtil.stamp(p.takenAt, p.tzId))
                     if (p.lat != null && p.lng != null) append(String.format(Locale.US, "  %.5f, %.5f", p.lat, p.lng))
+                    if (p.accuracyM != null) append(String.format(Locale.US, " +/-%.0fm", p.accuracyM))
                 }
-                c.drawText(cap, x, y + ch + 11f, tp(7.5f, grey))
-                if (p.caption.isNotBlank()) c.drawText(p.caption.take(60), x, y + ch + 21f, tp(8.5f))
+                c.drawText(cap, x, y + ch + 11f, tp(7f, grey))
+                val sub = listOfNotNull(p.sha256.takeIf { it.isNotBlank() }?.let { "SHA-256 ${it.take(12)}" }, p.caption.takeIf { it.isNotBlank() }?.take(50)).joinToString("  ")
+                if (sub.isNotBlank()) c.drawText(sub, x, y + ch + 21f, tp(7.5f, dark))
             }
             y += ch + 28f
             i += 2
@@ -126,8 +139,12 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
     }
 
-    suspend fun build(projectId: Long, weekly: Boolean = false): File {
+    suspend fun build(projectId: Long, weekly: Boolean = false): File =
+        try { buildInternal(projectId, weekly) } finally { runCatching { doc.close() } } // always release the PDF, even on failure
+
+    private suspend fun buildInternal(projectId: Long, weekly: Boolean): File {
         val project = dao.project(projectId) ?: error("Project missing")
+        if (project.units == "Imperial") { W = 612; H = 792 }
         val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val today = fmt.format(Date())
         val weekAgo = fmt.format(Date(System.currentTimeMillis() - 6 * 86_400_000L))
@@ -138,15 +155,18 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         val milestones = dao.milestonesOnce(projectId)
         val inspections = dao.inspectionsAsc(projectId).filter { !weekly || it.date in weekAgo..today }
         val inspItems = inspections.associateWith { dao.itemsOnce(it.id) }
+        val photoCount = dao.allPhotos(projectId).size
+        photoPx = if (photoCount > 150) 300 else if (photoCount > 60) 380 else 520
         val kpi = KpiCalc.compute(issues, pm, milestones, dao.allItemsOnce(projectId), allEntries, today, weekAgo)
         footer = "${project.name} - ${if (weekly) "Weekly" else "Full"} site report"
         newPage()
 
-        c.drawRect(0f, 0f, W.toFloat(), 96f, Paint().apply { color = amber })
-        c.drawText(if (weekly) "WEEKLY SITE REPORT" else "SITE REPORT", M, 42f, tp(24f, Color.WHITE, true))
-        c.drawText(project.name, M, 68f, tp(14f, Color.WHITE))
-        c.drawText(if (weekly) "$weekAgo to $today" else "Up to $today", M, 86f, tp(9.5f, Color.WHITE))
-        y = 112f
+        // White title block with a rule, no full-bleed colour (printers cannot print to the paper edge).
+        c.drawText(if (weekly) "WEEKLY SITE REPORT" else "SITE REPORT", M, M + 22f, tp(24f, dark, true))
+        c.drawText(project.name, M, M + 44f, tp(14f, amber, true))
+        c.drawText(if (weekly) "$weekAgo to $today" else "Up to $today", M, M + 60f, tp(9.5f, grey))
+        c.drawLine(M, M + 68f, W - M, M + 68f, Paint().apply { color = amber; strokeWidth = 2.5f })
+        y = M + 84f
         listOfNotNull(project.location.takeIf { it.isNotBlank() }?.let { "Location: $it" }, project.client.takeIf { it.isNotBlank() }?.let { "Client: $it" }, "Units: ${project.units}")
             .forEach { text(it, tp(10.5f), 1f) }
         y += 8f
@@ -170,6 +190,7 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
             c.drawText(meta, M + 90f, y + 11f, tp(9.5f, grey))
             y += 18f
             if (e.workDone.isNotBlank()) { text("Work done", tp(9f, grey, true), 1f); text(e.workDone, tp(10.5f)) }
+            if (e.equipment.isNotBlank()) { text("Equipment on site", tp(9f, grey, true), 1f); text(e.equipment, tp(10.5f)) }
             if (e.notes.isNotBlank()) { text("Notes / delays / instructions", tp(9f, grey, true), 1f); text(e.notes, tp(10.5f)) }
             val ph = dao.photosOnce("entry", e.id)
             if (ph.isNotEmpty()) { y += 2f; photoGrid(ph) }
@@ -229,18 +250,20 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
             }
         }
 
-        ensure(70f)
-        y += 24f
+        ensure(100f)
+        y += 12f
+        text("Photo time stamps, GPS positions and SHA-256 values are recorded for reference. They do not by themselves prove when or where a photo was taken, and are not tamper-proof.", tp(8f, grey), 4f)
+        y += 12f
         val line = Paint().apply { color = grey; strokeWidth = 0.7f }
         c.drawLine(M, y + 24f, M + 200f, y + 24f, line); c.drawLine(W - M - 200f, y + 24f, W - M, y + 24f, line)
         c.drawText("Prepared by", M, y + 36f, tp(8.5f, grey)); c.drawText("Reviewed by", W - M - 200f, y + 36f, tp(8.5f, grey))
 
         drawFooter(); doc.finishPage(page)
         val dir = File(ctx.filesDir, "reports").apply { mkdirs() }
-        val safe = project.name.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val safe = project.name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
+        DataExport.pruneOldFiles(dir, DataExport.retentionDays(ctx))
         val out = File(dir, "${safe}_${if (weekly) "weekly" else "full"}_report_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.pdf")
-        out.outputStream().use { doc.writeTo(it) }
-        doc.close()
+        try { out.outputStream().use { doc.writeTo(it) } } catch (t: Throwable) { out.delete(); throw t }
         return out
     }
 }
