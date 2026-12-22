@@ -1,5 +1,6 @@
 package com.example.sitelog
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,8 +13,17 @@ import org.junit.runner.RunWith
 class UiSmokeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
-    private fun waitFor(text: String) = ui.waitUntil(20_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-    private fun tap(text: String) { waitFor(text); ui.onAllNodesWithText(text).onFirst().performClick(); ui.waitForIdle() }
+    /** On timeout the failure message lists what was on screen, so the cause can be read from the CI annotation. */
+    private fun waitFor(text: String) {
+        try {
+            ui.waitUntil(20_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: ComposeTimeoutException) {
+            val seen = ui.onAllNodes(isRoot()).fetchSemanticsNodes().indices.joinToString { ui.onAllNodes(isRoot())[it].printToString().take(900) }
+            throw AssertionError("Waited for \"$text\". On screen: $seen")
+        }
+    }
+    // Clicks through semantics: a touch aimed at screen coordinates can miss while the keyboard is still closing.
+    private fun tap(text: String) { waitFor(text); ui.onAllNodesWithText(text).onFirst().performSemanticsAction(SemanticsActions.OnClick); ui.waitForIdle() }
     private fun tab(name: String) { ui.onNode(hasText(name) and isSelectable()).performScrollTo().performClick(); ui.waitForIdle() }
     private fun back() { ui.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; ui.waitForIdle() }
 
