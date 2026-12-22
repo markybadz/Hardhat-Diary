@@ -62,4 +62,10 @@ class MigrationTest {
         db.query("SELECT title, rootCause FROM issues WHERE id=1").use { it.moveToFirst(); assertEquals("Crack", it.getString(0)); assertEquals("", it.getString(1)) }
         db.query("SELECT source FROM photos WHERE id=1").use { it.moveToFirst(); assertEquals("camera", it.getString(0)) }
     }
+
+    @Test fun fullChainToV7MatchesRoom() {
+        helper.createDatabase("t7", 1).apply { seedV1(this); close() }
+        val db = helper.runMigrationsAndValidate("t7", 7, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+        assertEquals(1, count(db, "projects")); assertEquals(0, count(db, "recordings"))
+    }
 }

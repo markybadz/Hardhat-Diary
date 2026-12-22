@@ -4,6 +4,10 @@ set -u
 mkdir -p device-output
 status=0
 
+# A freshly booted emulator is still busy (its home screen can freeze and take focus); let it settle first.
+adb shell am wait-for-broadcast-idle >/dev/null 2>&1 || true
+sleep 45
+
 ./gradlew connectedDebugAndroidTest --stacktrace || status=1
 python3 .github/scripts/annotate.py "app/build/outputs/androidTest-results/**/*.xml"
 

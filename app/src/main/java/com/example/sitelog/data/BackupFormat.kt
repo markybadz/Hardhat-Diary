@@ -17,6 +17,7 @@ class BackupException(message: String) : Exception(message)
  *   manifest.json   what is inside, with SHA-256 and size of every other file
  *   data.json       all records of ONE project
  *   photos/<name>   the stamped photo files
+ *   audio/<name>    voice recordings
  * Pure Kotlin + org.json so it can be unit-tested on the JVM.
  */
 object BackupFormat {
@@ -41,13 +42,15 @@ object BackupFormat {
         listOf("diary", "issues", "pm", "milestones", "inspections", "photos").associateWith { data.optJSONArray(it)?.length() ?: 0 } +
             // Only counted when present, so backups made before the RACI matrix existed still validate.
             (data.optJSONArray("raci")?.let { mapOf("raci" to it.length()) } ?: emptyMap()) +
-            (data.optJSONArray("meetings")?.let { mapOf("meetings" to it.length()) } ?: emptyMap())
+            (data.optJSONArray("meetings")?.let { mapOf("meetings" to it.length()) } ?: emptyMap()) +
+            (data.optJSONArray("recordings")?.let { mapOf("recordings" to it.length()) } ?: emptyMap())
 
-    fun write(out: OutputStream, data: JSONObject, photos: List<File>, appVersion: String, dbSchemaVersion: Int, now: Long = System.currentTimeMillis()) {
+    fun write(out: OutputStream, data: JSONObject, photos: List<File>, appVersion: String, dbSchemaVersion: Int, now: Long = System.currentTimeMillis(), audio: List<File> = emptyList()) {
         val dataBytes = data.toString().toByteArray(Charsets.UTF_8)
-        val existing = photos.filter { it.exists() }.distinctBy { it.name }
+        val existing = photos.filter { it.exists() }.distinctBy { it.name }.map { "photos/" + it.name to it } +
+            audio.filter { it.exists() }.distinctBy { it.name }.map { "audio/" + it.name to it }
         val entries = listOf(FileEntry("data.json", dataBytes.size.toLong(), sha256(dataBytes))) +
-            existing.map { FileEntry("photos/" + it.name, it.length(), sha256(it)) }
+            existing.map { (path, f) -> FileEntry(path, f.length(), sha256(f)) }
         val manifest = JSONObject().put("format", FORMAT).put("formatVersion", FORMAT_VERSION).put("appVersion", appVersion)
             .put("dbSchemaVersion", dbSchemaVersion).put("createdAt", now)
             .put("projectName", data.optJSONObject("project")?.optString("name") ?: "")
@@ -56,12 +59,12 @@ object BackupFormat {
         ZipOutputStream(out.buffered()).use { z ->
             z.putNextEntry(ZipEntry("manifest.json")); z.write(manifest.toString(2).toByteArray()); z.closeEntry()
             z.putNextEntry(ZipEntry("data.json")); z.write(dataBytes); z.closeEntry()
-            existing.forEach { f -> z.putNextEntry(ZipEntry("photos/" + f.name)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() }
+            existing.forEach { (path, f) -> z.putNextEntry(ZipEntry(path)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() }
         }
     }
 
     private fun safeName(path: String): Boolean =
-        path.isNotBlank() && !path.startsWith("/") && !path.contains("..") && !path.contains("\\") && (path == "data.json" || (path.startsWith("photos/") && path.length > 7 && !path.substring(7).contains("/")))
+        path.isNotBlank() && !path.startsWith("/") && !path.contains("..") && !path.contains("\\") && (path == "data.json" || listOf("photos/", "audio/").any { path.startsWith(it) && path.length > it.length && !path.substring(it.length).contains("/") })
 
     /** Checks the whole archive without touching any app data. Throws [BackupException] with a readable reason. */
     fun validate(zipFile: File, supportedSchema: Int): Validated {
@@ -101,6 +104,9 @@ object BackupFormat {
             // Every photo record must point at a file that is in the archive.
             val photoFiles = data.getJSONArray("photos")
             for (i in 0 until photoFiles.length()) { val name = photoFiles.getJSONObject(i).optString("file"); if ("photos/$name" !in listed) throw BackupException("A photo record points to a missing file: $name") }
+            data.optJSONArray("recordings")?.let { r ->
+                for (i in 0 until r.length()) { val name = r.getJSONObject(i).optString("file"); if ("audio/$name" !in listed) throw BackupException("A recording points to a missing file: $name") }
+            }
             return Validated(manifest, data)
         }
     }

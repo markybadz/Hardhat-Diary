@@ -1,3 +1,6 @@
+import java.io.IOException
+import java.net.URL
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -8,6 +11,8 @@ plugins {
 }
 
 android {
+    // A shared test APK stores the speech library compressed, so the download stays small.
+    if (project.hasProperty("phoneAbisOnly")) packaging { jniLibs { useLegacyPackaging = true } }
     // Working app ID: change here before any Play Store release (namespace can stay).
     namespace = "com.example.sitelog"
     compileSdk = 36
@@ -16,8 +21,10 @@ android {
         applicationId = "com.hardhatdiary.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.5.1"
+        versionCode = 11
+        versionName = "0.6.0"
+        // Speech library: phone processors, plus x86_64 for emulators. -PphoneAbisOnly leaves x86_64 out of a shared test APK.
+        ndk { abiFilters += if (project.hasProperty("phoneAbisOnly")) listOf("arm64-v8a", "armeabi-v7a") else listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
     // Release signing: put keystore.properties (storeFile, storePassword, keyAlias, keyPassword) in the
@@ -60,7 +67,35 @@ android {
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
+// The speech library is not on Maven Central, so it is fetched from its GitHub release and checked before use. Not committed.
+val sherpaAar = layout.projectDirectory.file("libs/sherpa-onnx-static-link-onnxruntime-1.13.8.aar").asFile
+val fetchSherpa = tasks.register("fetchSherpa") {
+    outputs.file(sherpaAar)
+    doLast {
+        fun sha() = MessageDigest.getInstance("SHA-256").digest(sherpaAar.readBytes()).joinToString("") { b -> "%02x".format(b) }
+        val expected = "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471"
+        if (!sherpaAar.exists() || sha() != expected) {
+            sherpaAar.parentFile.mkdirs()
+            val url = URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/${sherpaAar.name}")
+            for (attempt in 1..5) {
+                try {
+                    url.openStream().use { i -> sherpaAar.outputStream().use { i.copyTo(it) } }
+                    break
+                } catch (e: IOException) {
+                    if (attempt == 5) throw e
+                    logger.warn("Download failed (${e.message}), retrying")
+                    Thread.sleep(5_000L * attempt)
+                }
+            }
+            check(sha() == expected) { "Checksum mismatch for ${sherpaAar.name}" }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(fetchSherpa) }
+
 dependencies {
+    implementation(files(sherpaAar).builtBy(fetchSherpa))
+    implementation("org.apache.commons:commons-compress:1.27.1")
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

@@ -41,6 +41,8 @@ class BackupRestoreTest {
         dao.insert(RaciRow(projectId = pid, activity = "Pour", cells = "A,R"))
         val meet = store.newMeeting(pid, "2026-12-22")
         dao.insert(Photo(projectId = pid, ownerType = "mom", ownerId = dao.meetingItemsOnce(meet).first().id, path = f.path, takenAt = 7))
+        val wav = File(ctx.filesDir, "audio").apply { mkdirs() }.let { File(it, "seed_${System.nanoTime()}.wav").apply { writeBytes(byteArrayOf(9, 8, 7)) } }
+        dao.insert(Recording(projectId = pid, title = "Toolbox talk", path = wav.path, durationMs = 1200, transcript = "Magsuot ng helmet"))
         return pid
     }
 
@@ -61,6 +63,9 @@ class BackupRestoreTest {
         assertEquals("No checklist", dao.issuesAsc(newId).single().rootCause)
         assertEquals("Owner,Foreman", dao.project(newId)!!.raciRoles)
         assertEquals("A,R", dao.raciOnce(newId).single().cells)
+        val rec = dao.recordingsOnce(newId).single()
+        assertEquals("Magsuot ng helmet", rec.transcript)
+        assertArrayEquals(byteArrayOf(9, 8, 7), File(rec.path).readBytes())
         assertEquals(emptyList<String>(), store.integrityProblems())
     }
 

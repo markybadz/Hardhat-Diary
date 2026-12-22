@@ -65,25 +65,52 @@ class UiSmokeTest {
         return action()
     }
 
-    /** The tab row scrolls sideways, so swipe along it until the tab shows. */
+    /** Something only that tab's page shows. (The accessibility "selected" flag proved unreliable on some emulators.) */
+    private val pageOf = mapOf("Overview" to "Open issues", "Diary" to "New diary entry", "Inspect" to "New inspection", "Issues" to "New issue",
+        "RFIs" to "New RFI", "Risks" to "New Risk", "Changes" to "New Change", "Progress" to "New milestone", "RACI" to "Load typical construction example",
+        "Minutes" to "New minutes", "Tracker" to "0 open  |  0 overdue", "Report" to "PDF site report", "Audio" to "Start recording")
+
+    private fun opened(name: String): Boolean {
+        val page = pageOf.getValue(name)
+        // A project with records shows other Tracker totals.
+        val selector = if (name == "Tracker") By.textContains(" overdue") else By.text(page)
+        return device.wait(Until.hasObject(selector), 2_000)
+    }
+
+    /**
+     * The tab row scrolls sideways, so swipe along it until the tab shows. A tap made while the row is still moving only
+     * stops it, so a tab counts as opened once its own page shows.
+     */
     private fun tab(name: String) {
-        repeat(14) { i ->
-            val done = fresh {
+        var direction = Direction.LEFT
+        var swipes = 0
+        repeat(40) {
+            val done = try {
                 val tab = device.findObject(By.text(name))
-                if (tab != null) { tab.click(); true } else {
+                if (tab != null) {
+                    tab.click(); device.waitForIdle()
+                    opened(name)
+                } else {
                     // The tab row is the highest scrollable thing on the screen.
                     waitFor(By.scrollable(true), "the tab row")
                     val row = device.findObjects(By.scrollable(true)).minBy { it.visibleBounds.top }
                     row.setGestureMargin(device.displayWidth / 8)
-                    row.swipe(if (i < 7) Direction.LEFT else Direction.RIGHT, 0.6f)
+                    row.swipe(direction, 0.6f)
+                    if (++swipes % 7 == 0) direction = if (direction == Direction.LEFT) Direction.RIGHT else Direction.LEFT
+                    SystemClock.sleep(600)
                     false
                 }
+            } catch (e: StaleObjectException) {
+                SystemClock.sleep(600); false
             }
             device.waitForIdle()
             if (done) return
+            closeOtherAppsNotResponding()
         }
         throw AssertionError("No tab \"$name\". On screen: ${onScreen()}")
     }
+
+    private fun shownText() = device.findObjects(By.pkg(pkg)).mapNotNull { runCatching { it.text }.getOrNull() }.sorted()
 
     private fun keyboardShown() = device.executeShellCommand("dumpsys input_method").contains("mInputShown=true")
     private fun focused() = device.executeShellCommand("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }?.trim().orEmpty()
@@ -96,10 +123,16 @@ class UiSmokeTest {
         closeOtherAppsNotResponding()
         if (keyboardShown()) { device.pressBack(); device.waitForIdle() }
         val before = focused()
+        val screen = shownText()
         device.pressBack(); device.waitForIdle()
         if (device.wait(Until.hasObject(By.text(target)), 10_000)) return
         val after = focused()
-        if (pkg !in before || pkg !in after) { closeOtherAppsNotResponding(); device.pressBack(); device.waitForIdle() }
+        if (pkg !in before || pkg !in after) {
+            closeOtherAppsNotResponding()
+            // Never press again if that would leave a screen the first press already reached.
+            if (device.hasObject(By.text(target))) return
+            if (shownText() == screen) { device.pressBack(); device.waitForIdle() }
+        }
         waitFor(By.text(target), "\"$target\" after back (focus before: $before; after: $after; keyboard: ${keyboardShown()})")
     }
 
@@ -124,7 +157,7 @@ class UiSmokeTest {
 
     @Test fun everyTabOpens() {
         newProject()
-        listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report").forEach { tab(it) }
+        listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report", "Audio").forEach { tab(it) }
     }
 
     @Test fun typedIssueSurvivesRotationAndShowsInTracker() {
@@ -159,5 +192,17 @@ class UiSmokeTest {
         waitText("Use your location?")
         tap("Not now")
         waitFor(By.textStartsWith("Weather was not looked up"), "the refusal note")
+    }
+
+    @Test fun recordingIsSavedAndListed() {
+        newProject()
+        tab("Audio")
+        inst.uiAutomation.grantRuntimePermission(pkg, "android.permission.RECORD_AUDIO")
+        tap("Start recording")
+        waitFor(By.textStartsWith("Stop recording"), "the stop button")
+        SystemClock.sleep(2_500)
+        fresh { waitFor(By.textStartsWith("Stop recording"), "the stop button").click() }
+        waitText("Delete recording")
+        waitText("Transcribe")
     }
 }

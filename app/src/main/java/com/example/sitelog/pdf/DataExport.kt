@@ -43,7 +43,7 @@ object DataExport {
         val safe = project.name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
         val out = File(dir, "${safe}_backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.zip")
         try {
-            out.outputStream().use { BackupFormat.write(it, Backup.toJson(dao, pid), dao.allPhotos(pid).map { p -> File(p.path) }, appVersion, Backup.DB_SCHEMA) }
+            out.outputStream().use { BackupFormat.write(it, Backup.toJson(dao, pid), dao.allPhotos(pid).map { p -> File(p.path) }, appVersion, Backup.DB_SCHEMA, audio = dao.recordingsOnce(pid).map { r -> File(r.path) }) }
         } catch (t: Throwable) { out.delete(); throw t }
         return out
     }

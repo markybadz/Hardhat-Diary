@@ -16,6 +16,7 @@ DAILY SITE DIARY
 - Date, weather, workers on site, work done, equipment, notes and delays
 - Fill the weather from your phone's GPS location with one tap (needs internet; you can always type it yourself)
 - Dictate notes by voice in many languages
+- Record a meeting or toolbox talk and transcribe it on the phone (one-time download of about 111 MB)
 
 STAMPED PHOTOS
 - Photos carry the date, time and GPS position
@@ -87,7 +88,7 @@ Google counts data as "collected" only when your app sends it off the phone. Pho
    - Is this data processed ephemerally? Not by us, so **No**
    - Required or optional: **Optional** (the user can turn it down or type the weather)
    - Purpose: **App functionality**
-2. **Voice dictation** is performed by Android's own speech service, not by the app, so you do not declare audio. It is explained in the privacy policy.
+2. **Audio.** Recordings and transcripts stay on the phone, and dictation is performed by Android's own speech service, so you do not declare audio as collected. Both are explained in the privacy policy.
 
 Other answers: data encrypted in transit **Yes** (HTTPS). Users can request deletion: the app keeps nothing on a server, so choose **No** and the text of the privacy policy explains that nothing is held. Nothing else is collected: no personal info, no financial info, no contacts, no photos or files sent off the phone, no device IDs, no analytics.
 
@@ -97,8 +98,8 @@ Other answers: data encrypted in transit **Yes** (HTTPS). Users can request dele
 | Permission | Why |
 |---|---|
 | Location (foreground only, fine and coarse) | Stamps the GPS position on photos and fills in the local weather when the user taps the button. Never used in the background |
-| Microphone | Used by Android's speech recognition when the user taps Dictate. The app does not record or keep audio |
-| Internet | Only to look up the weather from MET Norway when the user taps the weather button. The app works fully offline otherwise |
+| Microphone | Records audio when the user taps Start recording (kept on the phone), and is used by Android's speech recognition when the user taps Dictate |
+| Internet | To look up the weather from MET Norway when the user taps the weather button, and to download the speech model once. The app works offline otherwise |
 | Camera | Not requested. Photos are taken with the phone's own camera app |
 
 None of these needs a special Permissions Declaration form.

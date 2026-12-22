@@ -9,7 +9,7 @@ import java.io.File
 
 /** Reads a project into JSON, and restores a validated backup as a NEW project. Existing data is never modified by a restore. */
 object Backup {
-    const val DB_SCHEMA = 6
+    const val DB_SCHEMA = 7
 
     suspend fun toJson(dao: SiteDao, pid: Long): JSONObject {
         val project = dao.project(pid) ?: error("Project missing")
@@ -35,6 +35,10 @@ object Backup {
                     .put("items", JSONArray(dao.meetingItemsOnce(m.id).map { i -> JSONObject().put("id", i.id).put("sort", i.sort).put("sub", i.sub).put("title", i.title)
                         .put("particulars", i.particulars).put("responsible", i.responsible).put("dueDate", i.dueDate).put("done", i.done) }))
             }))
+            // A recording whose file has gone missing is left out, so the backup as a whole stays restorable.
+            .put("recordings", JSONArray(dao.recordingsOnce(pid).filter { File(it.path).exists() }.map {
+                JSONObject().put("title", it.title).put("file", File(it.path).name).put("durationMs", it.durationMs).put("createdAt", it.createdAt).put("transcript", it.transcript)
+            }))
             .put("raci", JSONArray(dao.raciOnce(pid).map { JSONObject().put("activity", it.activity).put("cells", it.cells).put("sort", it.sort) }))
     }
 
@@ -59,14 +63,17 @@ object Backup {
         val photoDir = File(ctx.filesDir, "photos").apply { mkdirs() }
         val stamp = System.currentTimeMillis()
         val extracted = mutableMapOf<String, File>()
+        val audioDir = File(ctx.filesDir, "audio").apply { mkdirs() }
+        val extractedAudio = mutableMapOf<String, File>()
         try {
             java.util.zip.ZipFile(zip).use { z ->
-                for (f in v.manifest.files.filter { it.path.startsWith("photos/") }) {
-                    val name = f.path.removePrefix("photos/")
-                    val dest = File(photoDir, "R${stamp}_$name")
+                for (f in v.manifest.files.filter { it.path != "data.json" }) {
+                    val audio = f.path.startsWith("audio/")
+                    val name = f.path.substringAfter('/')
+                    val dest = File(if (audio) audioDir else photoDir, "R${stamp}_$name")
                     z.getInputStream(z.getEntry(f.path)).use { i -> dest.outputStream().use { i.copyTo(it) } }
                     if (BackupFormat.sha256(dest) != f.sha256.lowercase()) throw BackupException("Checksum mismatch while extracting $name")
-                    extracted[name] = dest
+                    (if (audio) extractedAudio else extracted)[name] = dest
                 }
             }
             val root = v.data
@@ -101,10 +108,14 @@ object Backup {
                 }
                 // Absent in backups made before version 0.4.3.
                 root.optJSONArray("raci")?.each { o -> dao.insert(RaciRow(projectId = pid, activity = o.str("activity"), cells = o.str("cells"), sort = o.optInt("sort"))) }
+                root.optJSONArray("recordings")?.each { o ->
+                    val file = extractedAudio[o.str("file")] ?: throw BackupException("Recording file missing: ${o.str("file")}")
+                    dao.insert(Recording(projectId = pid, title = o.str("title"), path = file.path, durationMs = o.optLong("durationMs"), createdAt = o.optLong("createdAt"), transcript = o.str("transcript")))
+                }
                 pid
             }
         } catch (t: Throwable) {
-            extracted.values.forEach { it.delete() }
+            (extracted.values + extractedAudio.values).forEach { it.delete() }
             throw t
         }
     }

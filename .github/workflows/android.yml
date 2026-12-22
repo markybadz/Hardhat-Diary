@@ -25,7 +25,13 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
       - name: Build, test and lint
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assemblePhone --stacktrace
+        shell: bash
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assemblePhone --stacktrace 2>&1 | tee build.log
+      - name: Show why the build failed
+        if: failure()
+        run: |
+          text=$(grep -A14 -m3 -E "What went wrong|^e: " build.log | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Build error::${text}"
       - name: Report failing tests
         if: failure()
         run: python3 .github/scripts/annotate.py "app/build/test-results/**/*.xml"
@@ -45,11 +51,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { android: 12, api: 31 }
-          - { android: 13, api: 33 }
-          - { android: 14, api: 34 }
-          - { android: 15, api: 35 }
-          - { android: 16, api: 36 }
+          - { android: 12, api: 31, image: google_apis }
+          - { android: 13, api: 33, image: google_apis }
+          # The plain Android image: the Google one's home screen kept freezing and taking the focus from the app.
+          - { android: 14, api: 34, image: default }
+          - { android: 15, api: 35, image: google_apis }
+          - { android: 16, api: 36, image: google_apis }
     steps:
       - uses: actions/checkout@v4
       - name: Enable KVM
@@ -61,11 +68,17 @@ jobs:
         with: { distribution: temurin, java-version: '21' }
       - uses: gradle/actions/setup-gradle@v4
       - name: Build before the emulator starts
-        run: ./gradlew assembleDebug assembleDebugAndroidTest assemblePhone
+        shell: bash
+        run: ./gradlew assembleDebug assembleDebugAndroidTest assemblePhone --stacktrace 2>&1 | tee build.log
+      - name: Show why the build failed
+        if: failure() && hashFiles('device-output/**') == ''
+        run: |
+          text=$(grep -A14 -m3 -E "What went wrong|^e: " build.log | head -c 3000 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          if [ -n "$text" ]; then echo "::error title=Build error::${text}"; fi
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
-          target: google_apis
+          target: ${{ matrix.image }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true

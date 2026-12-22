@@ -1,4 +1,4 @@
-# Known issues register (0.5.0)
+# Known issues register (0.6.0)
 
 **Open, blocks production claim**
 1. Camera, GPS stamp, weather, dictation, gallery picking, printing and the backup file picker are not covered by automated tests; check them on a real phone.
@@ -16,4 +16,4 @@
 11. Equipment is free text; there is no equipment register.
 12. Dictation uses the phone's speech service and may send audio to Google (disclose in privacy policy and Data safety).
 
-**Deferred by owner:** audio recorder with offline transcription (branch `wip/recorder-paused`).
+**Recorder (0.6.0):** records only while the Audio tab is open (no background recording). The transcriber is the small "tiny" Whisper model: expect mistakes, especially with site noise, names and mixed languages such as Taglish. Only English is covered by an automated test.
