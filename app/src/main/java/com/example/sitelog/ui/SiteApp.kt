@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.sitelog.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -352,6 +353,7 @@ fun ColumnScope.EntryScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
         SaveStatus(saveState)
         DateField("Date", date, allowClear = false) { date = it }
         OutlinedTextField(weather, { weather = it }, label = { Text("Weather") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        WeatherFromGps { weather = it }
         OutlinedTextField(manpower, { manpower = it.filter(Char::isDigit) }, label = { Text("Workers on site") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(work, { work = it }, label = { Text("Work done today") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         DictateButton { work = joinText(work, it) }
@@ -458,4 +460,37 @@ fun PhotoSection(vm: SiteViewModel, pid: Long, type: String, ownerId: Long, phot
             dismissButton = { TextButton(onClick = { vm.deletePhoto(p); editing = null }) { Text("Delete photo") } },
         )
     }
+}
+
+
+/** Fills the weather field from the phone's GPS position. Only runs when tapped; a failure never changes the field. */
+@Composable
+fun WeatherFromGps(onResult: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var note by rememberSaveable { mutableStateOf("") }
+    fun run() {
+        busy = true; note = "Getting your position..."
+        scope.launch {
+            try {
+                val loc = PhotoTools.currentLocation(ctx)
+                if (loc == null) { note = "No GPS position. Turn on location, or type the weather yourself."; return@launch }
+                note = "Getting the weather..."
+                onResult(Weather.forPosition(loc.latitude, loc.longitude))
+                note = Weather.ATTRIBUTION
+            } catch (e: Exception) {
+                note = "Could not get the weather (no connection?). Nothing was changed. Type it yourself if you like."
+            } finally { busy = false }
+        }
+    }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.any { it }) run() else note = "Location permission is needed to look up the local weather."
+    }
+    OutlinedButton(enabled = !busy, onClick = {
+        val has = androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == 0 ||
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == 0
+        if (has) run() else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }) { Text("Fill weather from my GPS location") }
+    if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
