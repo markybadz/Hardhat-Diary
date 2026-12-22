@@ -2,6 +2,9 @@ package com.example.sitelog.ui
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.room.withTransaction
@@ -17,7 +20,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class SiteViewModel(app: Application) : AndroidViewModel(app) {
-    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
+    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build()
     val store = SiteStore(db)
     val dao: SiteDao = db.dao()
     /** Serialises editor writes so an older save can never land after a newer one. */
@@ -32,6 +35,42 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
     val projects = dao.projects()
+
+    data class SpeechJob(val id: Long, val label: String)
+    /** One transcription (or model download) at a time; it keeps running if the user changes screens. */
+    var speechJob by mutableStateOf<SpeechJob?>(null)
+        private set
+    var speechMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun addRecording(projectId: Long, title: String, file: File) = viewModelScope.launch {
+        dao.insert(Recording(projectId = projectId, title = title, path = file.path, durationMs = Wav.durationMs(file)))
+    }
+    fun saveTranscript(id: Long, text: String) = viewModelScope.launch { writeLock.withLock { dao.setTranscript(id, text) } }
+    fun deleteRecording(id: Long) = viewModelScope.launch {
+        val r = dao.recording(id) ?: return@launch
+        dao.deleteRecording(id); File(r.path).delete()
+    }
+    fun transcribe(id: Long, language: String) {
+        if (speechJob != null) return
+        speechJob = SpeechJob(id, "Starting..."); speechMessage = null
+        viewModelScope.launch {
+            try {
+                val r = dao.recording(id) ?: return@launch
+                val app = getApplication<Application>()
+                val text = withContext(Dispatchers.Default) {
+                    if (!Speech.ready(app)) withContext(Dispatchers.IO) { Speech.install(app) { p -> speechJob = SpeechJob(id, "Downloading the transcriber: ${(p * 100).toInt()}%") } }
+                    speechJob = SpeechJob(id, "Transcribing...")
+                    Speech.transcribe(app, File(r.path), language) { p -> speechJob = SpeechJob(id, "Transcribing: ${(p * 100).toInt()}%") }
+                }
+                if (text.isBlank()) speechMessage = "No speech was recognised in that recording." else writeLock.withLock { dao.setTranscript(id, text) }
+            } catch (e: java.io.IOException) {
+                speechMessage = "Could not get the transcriber: ${e.message ?: "check your connection"}. Nothing was changed."
+            } catch (e: Exception) {
+                speechMessage = "Transcription failed: ${e.message}. The recording is kept."
+            } finally { speechJob = null }
+        }
+    }
 
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 

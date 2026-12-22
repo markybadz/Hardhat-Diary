@@ -124,7 +124,7 @@ class UiSmokeTest {
 
     @Test fun everyTabOpens() {
         newProject()
-        listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report").forEach { tab(it) }
+        listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report", "Audio").forEach { tab(it) }
     }
 
     @Test fun typedIssueSurvivesRotationAndShowsInTracker() {
@@ -159,5 +159,17 @@ class UiSmokeTest {
         waitText("Use your location?")
         tap("Not now")
         waitFor(By.textStartsWith("Weather was not looked up"), "the refusal note")
+    }
+
+    @Test fun recordingIsSavedAndListed() {
+        newProject()
+        tab("Audio")
+        inst.uiAutomation.grantRuntimePermission(pkg, "android.permission.RECORD_AUDIO")
+        tap("Start recording")
+        waitFor(By.textStartsWith("Stop recording"), "the stop button")
+        SystemClock.sleep(2_500)
+        fresh { waitFor(By.textStartsWith("Stop recording"), "the stop button").click() }
+        waitText("Delete recording")
+        waitText("Transcribe")
     }
 }

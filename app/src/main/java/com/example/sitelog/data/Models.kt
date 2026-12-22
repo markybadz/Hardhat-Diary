@@ -147,6 +147,15 @@ interface SiteDao {
     @Update suspend fun update(p: Project)
     @Query("DELETE FROM projects WHERE id = :id") suspend fun deleteProject(id: Long)
 
+    @Insert suspend fun insert(r: Recording): Long
+    @Update suspend fun update(r: Recording)
+    @Query("SELECT * FROM recordings WHERE projectId = :pid ORDER BY createdAt DESC") fun recordings(pid: Long): Flow<List<Recording>>
+    @Query("SELECT * FROM recordings WHERE projectId = :pid ORDER BY createdAt ASC") suspend fun recordingsOnce(pid: Long): List<Recording>
+    @Query("SELECT * FROM recordings WHERE id = :id") suspend fun recording(id: Long): Recording?
+    @Query("SELECT path FROM recordings") suspend fun allRecordingPaths(): List<String>
+    @Query("UPDATE recordings SET transcript = :text WHERE id = :id") suspend fun setTranscript(id: Long, text: String)
+    @Query("DELETE FROM recordings WHERE id = :id") suspend fun deleteRecording(id: Long)
+
     @Query("SELECT * FROM diary WHERE projectId = :pid ORDER BY date DESC, id DESC") fun diary(pid: Long): Flow<List<DiaryEntry>>
     @Query("SELECT * FROM diary WHERE projectId = :pid ORDER BY date ASC, id ASC") suspend fun diaryAsc(pid: Long): List<DiaryEntry>
     @Query("SELECT * FROM diary WHERE id = :id") suspend fun entry(id: Long): DiaryEntry?
@@ -268,7 +277,19 @@ data class MeetingItem(
 
 data class PhotoCount(val ownerId: Long, val n: Int)
 
-@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class, RaciRow::class, Meeting::class, MeetingItem::class], version = 6, exportSchema = true)
+/** One voice recording (a WAV file at [path]) and its transcript. */
+@Entity(tableName = "recordings", indices = [Index("projectId")], foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)])
+data class Recording(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val title: String,
+    val path: String,
+    val durationMs: Long = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val transcript: String = "",
+)
+
+@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class, RaciRow::class, Meeting::class, MeetingItem::class, Recording::class], version = 7, exportSchema = true)
 abstract class SiteDb : RoomDatabase() {
     abstract fun dao(): SiteDao
 }

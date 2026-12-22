@@ -177,4 +177,10 @@ class MigrationSqlTest {
     }
 
     private fun assertThrowsSql(f: () -> Unit) { try { f(); fail("expected SQL error") } catch (_: java.sql.SQLException) {} }
+
+    @Test fun v6ToV7AddsRecordingsAndMatches() {
+        val c = createVersion(6)
+        migrate(c, "MIGRATION_6_7")
+        assertEquals(describe(createVersion(7)), describe(c))
+    }
 }

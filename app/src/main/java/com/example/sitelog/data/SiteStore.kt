@@ -9,7 +9,7 @@ class SiteStore(val db: SiteDb) {
 
     /** Deletes a project; foreign-key cascades remove every child row. Returns photo files to delete afterwards. */
     suspend fun deleteProject(id: Long): List<File> = db.withTransaction {
-        val files = dao.photoPathsOf(id).map { File(it) }
+        val files = dao.photoPathsOf(id).map { File(it) } + dao.recordingsOnce(id).map { File(it.path) }
         dao.deleteProject(id)
         files
     }
@@ -75,7 +75,7 @@ class SiteStore(val db: SiteDb) {
      * (so a photo that was just captured and is still being stamped is never touched).
      */
     suspend fun removeOrphanPhotoFiles(photoDir: File, minAgeMs: Long = 24 * 3600_000L, now: Long = System.currentTimeMillis()): Int {
-        val referenced = dao.allPhotoPaths().map { File(it).absolutePath }.toSet()
+        val referenced = (dao.allPhotoPaths() + dao.allRecordingPaths()).map { File(it).absolutePath }.toSet()
         var n = 0
         photoDir.listFiles()?.forEach { f ->
             if (f.isFile && f.absolutePath !in referenced && now - f.lastModified() > minAgeMs && f.delete()) n++
@@ -84,7 +84,7 @@ class SiteStore(val db: SiteDb) {
     }
 
     /** Removes unreferenced old files from both photo folders (stamped copies and originals). */
-    suspend fun removeAllOrphanFiles(filesDir: File): Int = removeOrphanPhotoFiles(File(filesDir, "photos")) + removeOrphanPhotoFiles(File(filesDir, "photos_orig"))
+    suspend fun removeAllOrphanFiles(filesDir: File): Int = removeOrphanPhotoFiles(File(filesDir, "photos")) + removeOrphanPhotoFiles(File(filesDir, "photos_orig")) + removeOrphanPhotoFiles(File(filesDir, "audio"))
 
     /** Referential check used by tests and the diagnostics screen: returns human-readable problems, empty if consistent. */
     fun integrityProblems(): List<String> {

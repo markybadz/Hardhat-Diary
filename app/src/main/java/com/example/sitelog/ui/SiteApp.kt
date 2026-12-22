@@ -219,7 +219,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
     var editProject by remember { mutableStateOf(false) }
     var printAfter by rememberSaveable { mutableStateOf(false) }
     var photosTick by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report")
+    val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report", "Audio")
 
     Bar(project?.name ?: "", onBack, actions = {
         BarButton("Edit") { editProject = true }
