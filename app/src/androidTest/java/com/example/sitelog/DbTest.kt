@@ -125,6 +125,6 @@ class DbTest {
         dao.insert(Photo(projectId = pid, ownerType = "entry", ownerId = e, path = kept.path, takenAt = 1))
         assertEquals(1, store.removeOrphanPhotoFiles(dir))
         assertTrue(kept.exists()); assertFalse(oldOrphan.exists()); assertTrue(freshOrphan.exists())
-        dir.deleteRecursively()
+        dir.deleteRecursively(); Unit
     }
 }
