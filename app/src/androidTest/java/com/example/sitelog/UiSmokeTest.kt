@@ -1,6 +1,7 @@
 package com.example.sitelog
 
 import android.content.Intent
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -37,8 +38,23 @@ class UiSmokeTest {
         return Regex("(?:text|content-desc)=\"([^\"]+)\"").findAll(xml).map { it.groupValues[1] }.joinToString(" | ").take(1200)
     }
 
-    private fun waitFor(selector: BySelector, what: String = selector.toString()): UiObject2 =
-        device.wait(Until.findObject(selector), 20_000) ?: throw AssertionError("Waited for $what. On screen: ${onScreen()}")
+    private fun waitFor(selector: BySelector, what: String = selector.toString()): UiObject2 {
+        val end = SystemClock.uptimeMillis() + 30_000
+        while (SystemClock.uptimeMillis() < end) {
+            device.wait(Until.findObject(selector), 2_000)?.let { return it }
+            closeOtherAppsNotResponding()
+        }
+        throw AssertionError("Waited for $what. On screen: ${onScreen()}")
+    }
+
+    /** Slow CI emulators show "Pixel Launcher isn't responding" over the app. The same box about this app must still fail the test. */
+    private fun closeOtherAppsNotResponding() {
+        val title = device.findObject(By.textContains("isn't responding")) ?: return
+        if (title.text.contains("Hardhat")) throw AssertionError("The app stopped responding: ${title.text}")
+        device.findObject(By.text("Wait"))?.click()
+        device.waitForIdle()
+    }
+
     private fun waitText(text: String) = waitFor(By.text(text), "\"$text\"")
     private fun tap(text: String) { waitText(text).click(); device.waitForIdle() }
 
