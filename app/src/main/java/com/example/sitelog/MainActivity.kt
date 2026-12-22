@@ -11,7 +11,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFFB45309), secondary = Color(0xFF374151))) {
+            MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFFF59E0B), onPrimary = Color(0xFF1F1300), secondary = Color(0xFF9CA3AF)) else lightColorScheme(primary = Color(0xFFB45309), secondary = Color(0xFF374151))) {
                 SiteApp()
             }
         }

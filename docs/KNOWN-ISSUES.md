@@ -1,4 +1,4 @@
-# Known issues register (0.3.1)
+# Known issues register (0.4.0)
 
 **Open, blocks production claim**
 1. Never run on a device or emulator. All runtime behaviour (camera, GPS, PDF, print, restore) is unverified.
@@ -8,12 +8,12 @@
 5. App ID `com.hardhatdiary.app` not yet confirmed; permanent after first Play upload.
 
 **Open, not started (Phase 5 onward)**
-6. Photo evidence: original photo not kept, no SHA-256 or timezone/accuracy recorded, bitmap handling not memory-hardened, interrupted capture can leave an unstamped orphan file for up to 24 h before cleanup.
-7. PDF engine untested with 100 to 300 photos; text truncation for wide scripts; no text-wrapping in tables.
-8. No storage-usage screen, no duplicate-photo detection.
-9. Strings are hard-coded; no dark theme; accessibility labels missing.
+6. Photo evidence is recorded for reference only (hash, zone, GPS accuracy); it is not tamper-proof and mock GPS is not detected. Originals are stored on the phone but are not included in backups (size). Capture flow untested.
+7. PDF output never viewed; file size with 100 to 300 photos unmeasured; CJK/Thai glyph widths in tables unverified.
+8. Duplicate photos are counted but not prevented.
+9. Strings are hard-coded (no translations); accessibility only partly addressed.
 10. Navigation still hand-rolled; one ViewModel; status/priority are raw strings.
-11. "Raise issue" can be tapped repeatedly and creates duplicates.
+11. Equipment is free text; there is no equipment register.
 12. Dictation uses the phone's speech service and may send audio to Google (disclose in privacy policy and Data safety).
 
 **Deferred by owner:** audio recorder with offline transcription (branch `wip/recorder-paused`).

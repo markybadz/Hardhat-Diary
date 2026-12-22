@@ -16,7 +16,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class SiteViewModel(app: Application) : AndroidViewModel(app) {
-    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
     val store = SiteStore(db)
     val dao: SiteDao = db.dao()
     /** Serialises editor writes so an older save can never land after a newer one. */
@@ -27,7 +27,7 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             // Housekeeping after crashes or interrupted camera sessions.
             deleteFiles(store.removeOrphanPhotoRows())
-            store.removeOrphanPhotoFiles(File(app.filesDir, "photos"))
+            store.removeAllOrphanFiles(app.filesDir)
         }
     }
     val projects = dao.projects()
@@ -54,7 +54,9 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteInspection(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { deleteFiles(store.deleteInspection(id)) } }
     /** Turns a non-compliant checklist item into an issue on the punch list. */
     fun raiseIssue(projectId: Long, item: InspectionItem, pack: String) = viewModelScope.launch {
-        dao.insert(Issue(projectId = projectId, title = item.text.take(80), description = item.note.ifBlank { "Raised from $pack inspection" }, priority = "High"))
+        val title = item.text.take(80)
+        // Tapping twice, or raising the same failed item again, must not create duplicates.
+        if (dao.openIssueCount(projectId, title) == 0) dao.insert(Issue(projectId = projectId, title = title, description = item.note.ifBlank { "Raised from $pack inspection" }, priority = "High"))
     }
 
     fun appVersion(): String = getApplication<Application>().packageManager.getPackageInfo(getApplication<Application>().packageName, 0).versionName ?: ""
@@ -79,6 +81,24 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
         onDone(runCatching { withContext(Dispatchers.IO) { try { Backup.restore(getApplication(), store, zip, v) } finally { zip.delete() } } })
     }
 
+    data class StorageInfo(val photos: Long, val originals: Long, val reports: Long, val duplicatePhotos: Int)
+
+    fun storageInfo(projectId: Long, onDone: (StorageInfo) -> Unit) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        val info = withContext(Dispatchers.IO) {
+            fun size(d: String) = File(app.filesDir, d).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            val hashes = dao.hashesOf(projectId)
+            StorageInfo(size("photos"), size("photos_orig"), size("reports"), hashes.size - hashes.toSet().size)
+        }
+        onDone(info)
+    }
+    fun retentionDays(): Int = DataExport.retentionDays(getApplication())
+    fun setRetentionDays(d: Int) = DataExport.setRetentionDays(getApplication(), d)
+    /** Deletes generated PDFs/CSV exports (not backups, photos or the database). */
+    fun clearGeneratedReports(onDone: (Int) -> Unit) = viewModelScope.launch {
+        onDone(withContext(Dispatchers.IO) { File(getApplication<Application>().filesDir, "reports").listFiles()?.filter { it.isFile && !it.name.contains("_backup_") }?.count { it.delete() } ?: 0 })
+    }
+
     fun exportData(projectId: Long, onDone: (Result<File>) -> Unit) = viewModelScope.launch {
         onDone(runCatching { withContext(Dispatchers.IO) { DataExport.export(getApplication(), dao, projectId) } })
     }
@@ -96,17 +116,29 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
     fun saveIssue(i: Issue) = viewModelScope.launch { writeLock.withLock { dao.update(i) } }
     fun deleteIssue(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { deleteFiles(store.deleteIssue(id)) } }
 
-    /** Stamps the captured file, reads GPS, stores a Photo row. */
-    fun addPhoto(projectId: Long, ownerType: String, ownerId: Long, file: File) = viewModelScope.launch {
-        if (!file.exists() || file.length() == 0L) return@launch
+    /**
+     * [original] is the untouched camera file. We record time, zone, GPS (+accuracy), SHA-256 of the original, then
+     * make the stamped 2000 px copy used by reports. If stamping fails the original is kept and used as-is.
+     */
+    fun addPhoto(projectId: Long, ownerType: String, ownerId: Long, original: File) = viewModelScope.launch {
+        if (!original.exists() || original.length() == 0L) { original.delete(); return@launch }
         val now = System.currentTimeMillis()
+        val tz = PhotoTools.currentTzId()
         val loc = PhotoTools.currentLocation(getApplication())
-        withContext(Dispatchers.IO) { PhotoTools.stampInPlace(file, PhotoTools.stampText(now, loc)) }
-        dao.insert(Photo(projectId = projectId, ownerType = ownerType, ownerId = ownerId, path = file.path, takenAt = now, lat = loc?.latitude, lng = loc?.longitude))
+        val row = withContext(Dispatchers.IO) {
+            PhotoTools.writeGpsExif(original, loc, now)
+            val hash = BackupFormat.sha256(original)
+            val stamped = PhotoTools.stampedFileFor(getApplication(), original)
+            val ok = runCatching { PhotoTools.createStamped(original, stamped, PhotoTools.stampText(now, tz, loc)) }.isSuccess
+            if (!ok) stamped.delete()
+            Photo(projectId = projectId, ownerType = ownerType, ownerId = ownerId, path = if (ok) stamped.path else original.path, takenAt = now,
+                lat = loc?.latitude, lng = loc?.longitude, tzId = tz, accuracyM = loc?.takeIf { it.hasAccuracy() }?.accuracy?.toDouble(), sha256 = hash, origPath = original.path)
+        }
+        dao.insert(row)
     }
     fun saveCaption(p: Photo, caption: String) = viewModelScope.launch { dao.update(p.copy(caption = caption)) }
     fun deletePhoto(p: Photo) = viewModelScope.launch {
-        withContext(Dispatchers.IO) { File(p.path).delete() }; dao.deletePhoto(p.id)
+        withContext(Dispatchers.IO) { deleteFiles(p.files()) }; dao.deletePhoto(p.id)
     }
 
     /** weekly = only diary entries and photos from the last 7 days; the registers always show current status. */

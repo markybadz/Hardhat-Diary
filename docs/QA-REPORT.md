@@ -1,4 +1,4 @@
-# QA report: version 0.3.1 (Phases 1 to 4)
+# QA report: version 0.4.0 (Phases 1 to 6)
 
 PASS = implemented and tested. PARTIAL = implemented, only partly verified. NOT TESTED = no verification run.
 **Nothing here has run on an Android device or emulator.** The build environment has no virtualisation, and Robolectric's runtime could not be downloaded (its host is blocked). JVM tests use a plain SQLite engine, not Android's.
@@ -24,9 +24,33 @@ PASS = implemented and tested. PARTIAL = implemented, only partly verified. NOT 
 | Android 12 to 16 devices | NOT TESTED | |
 | Stress (hundreds of photos, low memory, interrupted operations) | NOT TESTED | |
 
+## Phase 5 (photo evidence, PDF, storage, dates)
+| Item | Status | Evidence / limit |
+|---|---|---|
+| Original camera file kept untouched; stamped 2000 px copy for reports; EXIF date/GPS/make/model copied | PARTIAL | Code only; camera flow NOT TESTED |
+| Time zone, GPS accuracy, SHA-256 of original stored (schema v4, migration 3 to 4) | PARTIAL | Migration SQL PASS on JVM SQLite (chain 1 to 4 too); values written by the camera flow NOT TESTED |
+| Memory-efficient decoding (reduced-size decode, recycle, temp file then rename) | PARTIAL | Sample-size logic PASS (unit); real-device memory NOT TESTED |
+| Orphan photo files and rows (both folders), interrupted-capture fallback (original kept if stamping fails) | PARTIAL | Written; `DbTest` covers cleanup, NOT TESTED |
+| Report: photo caption with zone, GPS accuracy, SHA-256; evidence disclaimer; equipment on site; wrapped table cells; PDF always closed | PARTIAL | Code only. **PDF output never opened in a viewer** |
+| 100 to 300 photos: image size drops with photo count (520, 380, 300 px) | NOT TESTED | Android's PdfDocument may still produce large files; measure on a device |
+| Date helpers and picker seed (Manila, UTC, Los Angeles, Auckland, midnight edge) | PASS (unit) | `DateAndFilesTest` |
+| Report retention setting (3/7/30 days), backups kept at least 30 days, storage usage and duplicate-photo count, "delete generated reports" | PARTIAL | Prune logic PASS (unit); UI NOT TESTED |
+| Duplicate photo detection | PARTIAL | Count only (by SHA-256); no merge or warning at capture |
+
+## Phase 6 (usability and structure)
+| Item | Status |
+|---|---|
+| Dark theme (system setting) | PARTIAL: code only |
+| Empty states for diary, inspections, issues | PARTIAL: code only |
+| Accessibility: photo thumbnails described; everything else not audited | PARTIAL |
+| Resilient navigation state restore (corrupt state falls back to Projects) | PARTIAL |
+| "Raise issue" no longer creates duplicates | PARTIAL: code only |
+| Repository layer: `SiteStore` holds transactional operations; screens still read the DAO | PARTIAL |
+| Typed enums, string resources, per-feature ViewModels | NOT DONE (see known issues) |
+
 ## Commands
 ```
-./gradlew testDebugUnitTest              # 24 JVM tests (works anywhere)
+./gradlew testDebugUnitTest              # 32 JVM tests (works anywhere)
 ./gradlew connectedDebugAndroidTest      # Room, migration, backup tests; needs emulator or phone
 ./gradlew lintRelease bundleRelease      # needs keystore.properties for a signed AAB
 ```

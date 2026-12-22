@@ -11,49 +11,80 @@ import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.*
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.coroutines.resume
 
 object PhotoTools {
-    fun newPhotoFile(ctx: Context): File {
-        val dir = File(ctx.filesDir, "photos").apply { mkdirs() }
-        return File(dir, "IMG_${System.currentTimeMillis()}.jpg")
+    const val MAX_SIDE = 2000
+
+    /** Where the camera writes the untouched original. */
+    fun newOriginalFile(ctx: Context): File = File(File(ctx.filesDir, "photos_orig").apply { mkdirs() }, "IMG_${System.currentTimeMillis()}.jpg")
+    fun stampedFileFor(ctx: Context, original: File): File = File(File(ctx.filesDir, "photos").apply { mkdirs() }, original.name)
+
+    fun stampText(takenAt: Long, tzId: String, loc: Location?): String {
+        val g = if (loc != null) String.format(Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude) + (if (loc.hasAccuracy()) String.format(Locale.US, " (+/-%.0f m)", loc.accuracy) else "") else "GPS n/a"
+        return "${DateUtil.stamp(takenAt, tzId)}  |  $g"
     }
 
-    fun stampText(takenAt: Long, loc: Location?): String {
-        val t = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(takenAt))
-        val g = if (loc != null) String.format(Locale.US, "%.5f, %.5f", loc.latitude, loc.longitude) else "GPS n/a"
-        return "$t  |  $g"
-    }
+    /** Largest power-of-two sample size that keeps the longest side at or above [target]. */
+    fun sampleSize(w: Int, h: Int, target: Int): Int { var s = 1; while (maxOf(w, h) / (s * 2) >= target) s *= 2; return s }
 
-    /** Rotates per EXIF, downsizes to <= 2000px, burns a date/GPS bar on the bottom, overwrites file. */
-    fun stampInPlace(file: File, text: String) {
+    /**
+     * Reads [original] (never modified), rotates by EXIF, scales to at most [MAX_SIDE] px, burns the stamp bar
+     * and writes a JPEG to [dest]. Decodes at reduced size so a 50 MP photo never needs a full-size bitmap.
+     * Date, GPS and camera EXIF tags are copied to the new file.
+     */
+    fun createStamped(original: File, dest: File, text: String) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.path, bounds)
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 3000) sample *= 2
-        val raw = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return
-        val deg = when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
+        BitmapFactory.decodeFile(original.path, bounds)
+        require(bounds.outWidth > 0) { "Not a readable image" }
+        val raw = BitmapFactory.decodeFile(original.path, BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, MAX_SIDE) }) ?: error("Could not decode photo")
+        val deg = when (ExifInterface(original.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f; ExifInterface.ORIENTATION_ROTATE_180 -> 180f; ExifInterface.ORIENTATION_ROTATE_270 -> 270f; else -> 0f
         }
-        val m = Matrix().apply {
-            postRotate(deg)
-            val s = 2000f / maxOf(raw.width, raw.height)
-            if (s < 1f) postScale(s, s)
-        }
-        val bmp = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true).copy(Bitmap.Config.ARGB_8888, true)
-        val c = Canvas(bmp)
-        val size = bmp.width / 38f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = size }
-        val bar = Paint().apply { color = Color.argb(160, 0, 0, 0) }
-        c.drawRect(0f, bmp.height - size * 2f, bmp.width.toFloat(), bmp.height.toFloat(), bar)
-        c.drawText(text, size * 0.6f, bmp.height - size * 0.6f, paint)
-        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        val m = Matrix().apply { postRotate(deg); val sc = MAX_SIDE.toFloat() / maxOf(raw.width, raw.height); if (sc < 1f) postScale(sc, sc) }
+        val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, m, true)
+        if (rotated !== raw) raw.recycle()
+        val bmp = if (rotated.isMutable) rotated else rotated.copy(Bitmap.Config.ARGB_8888, true).also { rotated.recycle() }
+        try {
+            val c = Canvas(bmp)
+            val size = bmp.width / 38f
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = size }
+            c.drawRect(0f, bmp.height - size * 2f, bmp.width.toFloat(), bmp.height.toFloat(), Paint().apply { color = Color.argb(160, 0, 0, 0) })
+            c.drawText(text, size * 0.6f, bmp.height - size * 0.6f, paint)
+            val tmp = File(dest.parentFile, dest.name + ".tmp")
+            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            copyExif(original, tmp)
+            if (!tmp.renameTo(dest)) { tmp.copyTo(dest, overwrite = true); tmp.delete() }
+        } finally { bmp.recycle() }
     }
+
+    private val EXIF_TAGS = listOf(
+        ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+        ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE,
+    )
+
+    private fun copyExif(from: File, to: File) {
+        runCatching {
+            val src = ExifInterface(from.path); val dst = ExifInterface(to.path)
+            EXIF_TAGS.forEach { t -> src.getAttribute(t)?.let { dst.setAttribute(t, it) } }
+            dst.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString()) // pixels were already rotated
+            dst.saveAttributes()
+        }
+    }
+
+    /** Writes the GPS fix into the ORIGINAL's EXIF if the camera did not (original bytes change, so hash after this). */
+    fun writeGpsExif(file: File, loc: Location?, takenAt: Long) {
+        runCatching {
+            val e = ExifInterface(file.path)
+            if (loc != null && e.getAttribute(ExifInterface.TAG_GPS_LATITUDE) == null) e.setGpsInfo(loc)
+            if (e.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) == null) e.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(java.util.Date(takenAt)))
+            e.saveAttributes()
+        }
+    }
+
+    fun currentTzId(): String = TimeZone.getDefault().id
 
     @SuppressLint("MissingPermission")
     suspend fun currentLocation(ctx: Context): Location? {

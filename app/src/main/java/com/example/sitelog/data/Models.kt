@@ -23,6 +23,7 @@ data class DiaryEntry(
     val workDone: String = "",
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "''") val equipment: String = "",
 )
 
 @Entity(tableName = "issues", foreignKeys = [ForeignKey(entity = Project::class, parentColumns = ["id"], childColumns = ["projectId"], onDelete = ForeignKey.CASCADE)], indices = [Index("projectId")])
@@ -106,6 +107,14 @@ data class Photo(
     val takenAt: Long,
     val lat: Double? = null,
     val lng: Double? = null,
+    /** Time zone the phone was set to when the photo was taken, e.g. Asia/Manila. */
+    @ColumnInfo(defaultValue = "''") val tzId: String = "",
+    /** Horizontal accuracy of the GPS fix in metres, if the phone reported one. */
+    val accuracyM: Double? = null,
+    /** SHA-256 of the original camera file (kept in [origPath]). Reference only, not proof of authenticity. */
+    @ColumnInfo(defaultValue = "''") val sha256: String = "",
+    /** Untouched camera original with its own EXIF. Empty for photos taken before 0.4. */
+    @ColumnInfo(defaultValue = "''") val origPath: String = "",
 )
 
 @Dao
@@ -127,6 +136,7 @@ interface SiteDao {
 
     @Query("SELECT * FROM issues WHERE projectId = :pid ORDER BY open DESC, createdAt DESC") fun issues(pid: Long): Flow<List<Issue>>
     @Query("SELECT * FROM issues WHERE projectId = :pid ORDER BY createdAt ASC") suspend fun issuesAsc(pid: Long): List<Issue>
+    @Query("SELECT COUNT(*) FROM issues WHERE projectId = :pid AND title = :title AND open = 1") suspend fun openIssueCount(pid: Long, title: String): Int
     @Query("SELECT * FROM issues WHERE id = :id") suspend fun issue(id: Long): Issue?
     @Insert suspend fun insert(i: Issue): Long
     @Update suspend fun update(i: Issue)
@@ -168,8 +178,9 @@ interface SiteDao {
     @Query("SELECT * FROM photos WHERE projectId = :pid ORDER BY takenAt") suspend fun allPhotos(pid: Long): List<Photo>
     @Insert suspend fun insert(p: Photo): Long
     @Update suspend fun update(p: Photo)
-    @Query("SELECT path FROM photos") suspend fun allPhotoPaths(): List<String>
-    @Query("SELECT path FROM photos WHERE projectId = :pid") suspend fun photoPathsOf(pid: Long): List<String>
+    @Query("SELECT path FROM photos UNION SELECT origPath FROM photos WHERE origPath != ''") suspend fun allPhotoPaths(): List<String>
+    @Query("SELECT sha256 FROM photos WHERE projectId = :pid AND sha256 != ''") suspend fun hashesOf(pid: Long): List<String>
+    @Query("SELECT path FROM photos WHERE projectId = :pid UNION SELECT origPath FROM photos WHERE projectId = :pid AND origPath != ''") suspend fun photoPathsOf(pid: Long): List<String>
     /** Photos whose owner row (diary entry, issue or inspection) no longer exists. */
     @Query("""SELECT * FROM photos WHERE (ownerType = 'entry' AND ownerId NOT IN (SELECT id FROM diary))
         OR (ownerType = 'issue' AND ownerId NOT IN (SELECT id FROM issues))
@@ -181,7 +192,7 @@ interface SiteDao {
 
 data class PhotoCount(val ownerId: Long, val n: Int)
 
-@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class], version = 3, exportSchema = true)
+@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class], version = 4, exportSchema = true)
 abstract class SiteDb : RoomDatabase() {
     abstract fun dao(): SiteDao
 }

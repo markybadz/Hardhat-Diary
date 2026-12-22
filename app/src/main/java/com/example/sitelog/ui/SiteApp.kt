@@ -84,6 +84,7 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
         }
     },
     restore = { str ->
+        runCatching {
         val p = str.split(":")
         when (p[0]) {
             "h" -> Screen.Home(p[1].toLong())
@@ -93,6 +94,7 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
             "n" -> Screen.InspEdit(p[1].toLong(), p[2].toLong())
             else -> Screen.Projects
         }
+        }.getOrDefault(Screen.Projects) // a corrupt saved state must never crash the app
     },
 )
 
@@ -182,6 +184,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
     var confirmDelete by remember { mutableStateOf(false) }
     var editProject by remember { mutableStateOf(false) }
     var printAfter by rememberSaveable { mutableStateOf(false) }
+    var photosTick by remember { mutableIntStateOf(0) }
     val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "Report")
 
     Bar(project?.name ?: "", onBack, actions = {
@@ -195,6 +198,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
         when (tab) {
             0 -> OverviewTab(vm, issues, pm, milestones, allItems, entries, project)
             1 -> {
+                if (entries.isEmpty()) Text("No diary entries yet. Tap New diary entry to record today's work, weather, workers and photos.", Modifier.padding(24.dp))
                 LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(entries, key = { it.id }) { e ->
                         val n = counts.firstOrNull { it.ownerId == e.id }?.n ?: 0
@@ -211,6 +215,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
             }
             2 -> {
                 var picking by remember { mutableStateOf(false) }
+                if (inspections.isEmpty()) Text("No inspections yet. Choose a checklist (safety, quality, air quality, waste, handover) and tick each item on site.", Modifier.padding(24.dp))
                 LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(inspections, key = { it.id }) { i ->
                         val its = allItems.filter { it.inspectionId == i.id }
@@ -230,6 +235,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
             }
             3 -> {
                 val today = vm.today()
+                if (issues.isEmpty()) Text("No issues. Raise one here, or from a failed inspection item.", Modifier.padding(24.dp))
                 LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(issues, key = { it.id }) { i ->
                         val late = i.open && KpiCalc.overdue(i.dueDate, today)
@@ -275,6 +281,18 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
                 Button(enabled = !busy, onClick = { save.launch("${project?.name?.replace(Regex("[^\\p{L}\\p{N}_-]"), "_") ?: "project"}_backup_${vm.today()}.zip") }) { Text("Save backup to a file") }
                 OutlinedButton(enabled = !busy, onClick = { busy = true; vm.createBackup(pid, null) { share(it, "application/zip") } }) { Text("Share backup") }
                 HorizontalDivider()
+                Text("Storage", style = MaterialTheme.typography.titleMedium)
+                var storage by remember { mutableStateOf<SiteViewModel.StorageInfo?>(null) }
+                var retention by remember { mutableIntStateOf(vm.retentionDays()) }
+                LaunchedEffect(photosTick) { vm.storageInfo(pid) { storage = it } }
+                fun mb(b: Long) = String.format(Locale.US, "%.1f MB", b / 1048576.0)
+                storage?.let { Text("Photos (report copies): ${mb(it.photos)}\nOriginal camera files: ${mb(it.originals)}\nGenerated reports and exports: ${mb(it.reports)}" + if (it.duplicatePhotos > 0) "\nPossible duplicate photos in this project: ${it.duplicatePhotos}" else "", style = MaterialTheme.typography.bodySmall) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Delete old reports after", style = MaterialTheme.typography.bodySmall)
+                    listOf(3, 7, 30).forEach { d -> FilterChip(selected = retention == d, onClick = { retention = d; vm.setRetentionDays(d) }, label = { Text("$d d") }) }
+                }
+                OutlinedButton(onClick = { vm.clearGeneratedReports { n -> photosTick++; android.widget.Toast.makeText(ctx, "Deleted $n generated files. Backups, photos and records were not touched.", android.widget.Toast.LENGTH_LONG).show() } }) { Text("Delete generated reports now") }
+                HorizontalDivider()
                 Text("Spreadsheet export", style = MaterialTheme.typography.titleMedium)
                 Text("CSV files for every register plus the photos, for Excel or Sheets. This is not a restorable backup.")
                 OutlinedButton(enabled = !busy, onClick = { busy = true; vm.exportData(pid) { share(it, "application/zip") } }) { Text("Export CSV ZIP") }
@@ -311,12 +329,13 @@ fun ColumnScope.EntryScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     var weather by rememberSaveable { mutableStateOf(e.weather) }
     var manpower by rememberSaveable { mutableStateOf(if (e.manpower == 0) "" else e.manpower.toString()) }
     var work by rememberSaveable { mutableStateOf(e.workDone) }
+    var equipment by rememberSaveable { mutableStateOf(e.equipment) }
     var notes by rememberSaveable { mutableStateOf(e.notes) }
     val photos by vm.dao.photos("entry", id).collectAsStateWithLifecycle(emptyList())
-    fun current() = e.copy(date = date.trim(), weather = weather.trim(), manpower = manpower.toIntOrNull() ?: 0, workDone = work.trim(), notes = notes.trim())
+    fun current() = e.copy(date = date.trim(), weather = weather.trim(), manpower = manpower.toIntOrNull() ?: 0, workDone = work.trim(), notes = notes.trim(), equipment = equipment.trim())
     // Autosave when leaving.
     DisposableEffect(Unit) { onDispose { vm.saveEntry(current()) } }
-    val saveState by rememberAutoSave(date, weather, manpower, work, notes) { vm.saveEntry(current()) }
+    val saveState by rememberAutoSave(date, weather, manpower, work, notes, equipment) { vm.saveEntry(current()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SaveStatus(saveState)
@@ -325,6 +344,7 @@ fun ColumnScope.EntryScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
         OutlinedTextField(manpower, { manpower = it.filter(Char::isDigit) }, label = { Text("Workers on site") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(work, { work = it }, label = { Text("Work done today") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         DictateButton { work = joinText(work, it) }
+        OutlinedTextField(equipment, { equipment = it }, label = { Text("Equipment on site (e.g. 2 excavators, 1 crane)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(notes, { notes = it }, label = { Text("Notes, delays, instructions") }, minLines = 3, modifier = Modifier.fillMaxWidth())
         DictateButton { notes = joinText(notes, it) }
         PhotoSection(vm, pid, "entry", id, photos)
@@ -390,7 +410,7 @@ fun PhotoSection(vm: SiteViewModel, pid: Long, type: String, ownerId: Long, phot
         if (path != null) { if (ok) vm.addPhoto(pid, type, ownerId, File(path)) else File(path).delete() }
     }
     fun launchCamera() {
-        val f = PhotoTools.newPhotoFile(ctx); pending = f.path
+        val f = PhotoTools.newOriginalFile(ctx); pending = f.path
         camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f))
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
@@ -406,7 +426,7 @@ fun PhotoSection(vm: SiteViewModel, pid: Long, type: String, ownerId: Long, phot
                 value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(p.path, BitmapFactory.Options().apply { inSampleSize = 8 }) }
             }
             Column(Modifier.width(120.dp).clickable { editing = p }) {
-                bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(120.dp), contentScale = ContentScale.Crop) }
+                bmp?.let { Image(it.asImageBitmap(), "Photo taken ${DateUtil.stamp(p.takenAt, p.tzId)}", Modifier.size(120.dp), contentScale = ContentScale.Crop) }
                 Text(p.caption.ifBlank { "Add caption" }, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }

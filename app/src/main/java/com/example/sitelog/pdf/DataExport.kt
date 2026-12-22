@@ -19,17 +19,27 @@ object DataExport {
     fun csv(header: List<String>, rows: List<List<Any?>>): String =
         (listOf(header) + rows).joinToString("\r\n") { r -> r.joinToString(",") { csvCell(it) } } + "\r\n"
 
-    /** Generated reports and ZIPs are throw-away copies: delete ones older than 3 days. Photos and the database are never touched. */
-    fun pruneOldFiles(dir: File) {
-        val cutoff = System.currentTimeMillis() - 3 * 86_400_000L
-        dir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
+    fun retentionDays(ctx: Context): Int = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt("retention_days", 3)
+    fun setRetentionDays(ctx: Context, days: Int) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putInt("retention_days", days).apply()
+
+    /**
+     * Generated PDFs and CSV ZIPs are throw-away copies: delete ones older than [days]. Backup ZIPs are kept at least
+     * 30 days because "Share backup" may be the only copy until the user stores it. Photos and the database are never touched.
+     */
+    fun pruneOldFiles(dir: File, days: Int = 3, now: Long = System.currentTimeMillis()): Int {
+        var n = 0
+        dir.listFiles()?.filter { it.isFile }?.forEach { f ->
+            val keepDays = if (f.name.contains("_backup_")) maxOf(days, 30) else days
+            if (now - f.lastModified() > keepDays * 86_400_000L && f.delete()) n++
+        }
+        return n
     }
 
     /** Restorable backup: manifest.json + data.json + photos (see BackupFormat). */
     suspend fun backup(ctx: Context, dao: SiteDao, pid: Long, appVersion: String): File {
         val project = dao.project(pid) ?: error("Project missing")
         val dir = File(ctx.filesDir, "reports").apply { mkdirs() }
-        pruneOldFiles(dir)
+        pruneOldFiles(dir, retentionDays(ctx))
         val safe = project.name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
         val out = File(dir, "${safe}_backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.zip")
         try {
@@ -43,14 +53,14 @@ object DataExport {
         val project = dao.project(pid) ?: error("Project missing")
         val dir = File(ctx.filesDir, "reports").apply { mkdirs() }
         val safe = project.name.replace(Regex("[^\\p{L}\\p{N}_-]"), "_")
-        pruneOldFiles(dir)
+        pruneOldFiles(dir, retentionDays(ctx))
         val out = File(dir, "${safe}_backup_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.zip")
         val photos = dao.allPhotos(pid)
         val inspections = dao.inspectionsAsc(pid)
         ZipOutputStream(out.outputStream().buffered()).use { z ->
             fun put(name: String, text: String) { z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray()); z.closeEntry() }
             put("project.csv", csv(listOf("name", "location", "client", "units"), listOf(listOf(project.name, project.location, project.client, project.units))))
-            put("diary.csv", csv(listOf("date", "weather", "workers", "work_done", "notes"), dao.diaryAsc(pid).map { listOf(it.date, it.weather, it.manpower, it.workDone, it.notes) }))
+            put("diary.csv", csv(listOf("date", "weather", "workers", "equipment", "work_done", "notes"), dao.diaryAsc(pid).map { listOf(it.date, it.weather, it.manpower, it.equipment, it.workDone, it.notes) }))
             put("issues.csv", csv(listOf("title", "status", "priority", "location", "due", "responsible", "description"),
                 dao.issuesAsc(pid).map { listOf(it.title, if (it.open) "Open" else "Closed", it.priority, it.location, it.dueDate, it.responsible, it.description) }))
             for (k in listOf("RFI", "RISK", "CHANGE")) {
@@ -60,8 +70,8 @@ object DataExport {
             put("milestones.csv", csv(listOf("name", "planned_date", "percent"), dao.milestonesOnce(pid).map { listOf(it.name, it.plannedDate, it.percent) }))
             val insRows = inspections.flatMap { i -> dao.itemsOnce(i.id).map { listOf(i.date, i.pack, i.inspector, it.text, it.result, it.note) } }
             put("inspections.csv", csv(listOf("date", "checklist", "inspector", "item", "result", "note"), insRows))
-            put("photos.csv", csv(listOf("file", "attached_to", "taken_at", "lat", "lng", "caption"),
-                photos.map { listOf("photos/" + File(it.path).name, "${it.ownerType} ${it.ownerId}", SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(it.takenAt)), it.lat, it.lng, it.caption) }))
+            put("photos.csv", csv(listOf("file", "attached_to", "taken_at", "time_zone", "lat", "lng", "accuracy_m", "sha256_original", "caption"),
+                photos.map { listOf("photos/" + File(it.path).name, "${it.ownerType} ${it.ownerId}", DateUtil.stamp(it.takenAt, it.tzId), it.tzId, it.lat, it.lng, it.accuracyM, it.sha256, it.caption) }))
             for (p in photos) {
                 val f = File(p.path)
                 if (f.exists()) { z.putNextEntry(ZipEntry("photos/" + f.name)); f.inputStream().use { it.copyTo(z) }; z.closeEntry() }

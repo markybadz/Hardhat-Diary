@@ -95,6 +95,27 @@ class MigrationSqlTest {
         assertEquals(listOf<Any?>("Imperial"), c.rows("SELECT units FROM projects").first())
     }
 
+    @Test fun v3ToV4AddsPhotoEvidenceColumnsWithoutLosingData() {
+        val c = createVersion(3)
+        c.createStatement().use { st ->
+            st.execute("INSERT INTO projects VALUES (1,'P','','',1,'Metric')")
+            st.execute("INSERT INTO diary VALUES (1,1,'2026-12-22','',0,'Slab','',1)")
+            st.execute("INSERT INTO photos VALUES (1,1,'entry',1,'/p/1.jpg','cap',5,-12.5,121.0)")
+        }
+        migrate(c, "MIGRATION_3_4")
+        assertEquals(describe(createVersion(4)), describe(c))
+        assertEquals(listOf<Any?>("", null, "", "", "cap", -12.5), c.rows("SELECT tzId, accuracyM, sha256, origPath, caption, lat FROM photos").first())
+        assertEquals(listOf<Any?>("", "Slab"), c.rows("SELECT equipment, workDone FROM diary").first())
+    }
+
+    @Test fun fullChainFromTheFirstPilotReachesV4() {
+        val c = createVersion(1); seedV1(c)
+        migrate(c, "MIGRATION_1_2", "MIGRATION_2_3", "MIGRATION_3_4")
+        assertEquals(describe(createVersion(4)), describe(c))
+        assertTrue(c.rows("PRAGMA foreign_key_check").isEmpty())
+        assertEquals(listOf<Any?>(-121.1), c.rows("SELECT lng FROM photos WHERE id=1").first())
+    }
+
     @Test fun cascadesAndForeignKeysBehaveAfterMigration() {
         val c = createVersion(1); seedV1(c); migrate(c, "MIGRATION_1_2", "MIGRATION_2_3")
         c.autoCommit = true // PRAGMA foreign_keys is a no-op inside an open transaction
