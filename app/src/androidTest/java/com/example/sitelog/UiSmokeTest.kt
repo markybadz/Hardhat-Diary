@@ -1,0 +1,58 @@
+package com.example.sitelog
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Taps through the real app: every tab, the main editors, and activity recreation (rotation) with unsaved typing. */
+@RunWith(AndroidJUnit4::class)
+class UiSmokeTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun waitFor(text: String) = ui.waitUntil(20_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun tap(text: String) { waitFor(text); ui.onAllNodesWithText(text).onFirst().performClick(); ui.waitForIdle() }
+    private fun tab(name: String) { ui.onNode(hasText(name) and isSelectable()).performScrollTo().performClick(); ui.waitForIdle() }
+    private fun back() { ui.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; ui.waitForIdle() }
+
+    private fun newProject(): String {
+        val name = "CI project ${System.nanoTime()}"
+        tap("+")
+        waitFor("New project")
+        ui.onNode(hasSetTextAction() and hasText("Project name")).performTextInput(name)
+        tap("Create")
+        waitFor("Overview")
+        return name
+    }
+
+    @Test fun everyTabOpens() {
+        newProject()
+        listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Minutes", "Tracker", "Report").forEach { tab(it) }
+    }
+
+    @Test fun typedIssueSurvivesRecreationAndShowsInTracker() {
+        newProject()
+        tab("Issues")
+        tap("New issue")
+        waitFor("Title")
+        ui.onNode(hasSetTextAction() and hasText("Title")).performTextInput("Cracked tile at lobby")
+        ui.activityRule.scenario.recreate()
+        waitFor("Cracked tile at lobby")
+        back()
+        tab("Tracker")
+        waitFor("Cracked tile at lobby")
+    }
+
+    @Test fun diaryInspectionMinutesRaciAndGuideOpen() {
+        newProject()
+        tab("Diary"); tap("New diary entry"); waitFor("Save and close"); back()
+        tab("Inspect"); tap("New inspection"); tap("General site safety"); back()
+        tab("Minutes"); tap("New minutes"); waitFor("Share PDF"); back()
+        tab("RACI"); tap("Load typical construction example"); waitFor("Add activity")
+        tab("Overview")
+        back()
+        tap("Guide"); waitFor("Project management basics")
+    }
+}
