@@ -65,12 +65,21 @@ class UiSmokeTest {
         return action()
     }
 
-    private fun selected(name: String) =
-        device.hasObject(By.selected(true).hasDescendant(By.text(name))) || device.hasObject(By.selected(true).text(name))
+    /** Something only that tab's page shows. (The accessibility "selected" flag proved unreliable on some emulators.) */
+    private val pageOf = mapOf("Overview" to "Open issues", "Diary" to "New diary entry", "Inspect" to "New inspection", "Issues" to "New issue",
+        "RFIs" to "New RFI", "Risks" to "New Risk", "Changes" to "New Change", "Progress" to "New milestone", "RACI" to "Load typical construction example",
+        "Minutes" to "New minutes", "Tracker" to "0 open  |  0 overdue", "Report" to "PDF site report", "Audio" to "Start recording")
+
+    private fun opened(name: String): Boolean {
+        val page = pageOf.getValue(name)
+        // A project with records shows other Tracker totals.
+        val selector = if (name == "Tracker") By.textContains(" overdue") else By.text(page)
+        return device.wait(Until.hasObject(selector), 2_000)
+    }
 
     /**
      * The tab row scrolls sideways, so swipe along it until the tab shows. A tap made while the row is still moving only
-     * stops it, so a tab counts as opened once it reports itself selected.
+     * stops it, so a tab counts as opened once its own page shows.
      */
     private fun tab(name: String) {
         var direction = Direction.LEFT
@@ -79,8 +88,8 @@ class UiSmokeTest {
             val done = try {
                 val tab = device.findObject(By.text(name))
                 if (tab != null) {
-                    tab.click(); device.waitForIdle(); SystemClock.sleep(400)
-                    selected(name)
+                    tab.click(); device.waitForIdle()
+                    opened(name)
                 } else {
                     // The tab row is the highest scrollable thing on the screen.
                     waitFor(By.scrollable(true), "the tab row")
