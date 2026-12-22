@@ -469,13 +469,15 @@ fun PhotoSection(vm: SiteViewModel, pid: Long, type: String, ownerId: Long, phot
         val f = PhotoTools.newOriginalFile(ctx); pending = f.path
         camera.launch(FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f))
     }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { launchCamera() }
+    val prefs = remember { ctx.getSharedPreferences("location", android.content.Context.MODE_PRIVATE) }
+    // A refusal is remembered, so photos are not held up by the same question every time.
+    val photoLocation = rememberLocationAsk(
+        why = "Hardhat Diary stamps your GPS position on each photo and saves it with the photo on this phone. The position is not sent anywhere. Without it, photos are stamped with date and time only.",
+        onRefused = { prefs.edit().putBoolean("photoDeclined", true).apply(); launchCamera() },
+        onReady = { launchCamera() },
+    )
     Text("Photos (${photos.size})", fontWeight = FontWeight.Bold)
-    Button(onClick = {
-        val has = androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == 0 ||
-            androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == 0
-        if (has) launchCamera() else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }) { Text("Take photo (date and GPS stamped)") }
+    Button(onClick = { if (prefs.getBoolean("photoDeclined", false)) launchCamera() else photoLocation() }) { Text("Take photo (date and GPS stamped)") }
     var importing by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         importing = uris.isNotEmpty()
@@ -523,6 +525,28 @@ private fun photoWhen(p: Photo): String =
 
 
 
+private fun hasLocation(ctx: android.content.Context) =
+    androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == 0 ||
+        androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == 0
+
+/** Says why location is wanted before Android's own question appears. Runs [onReady] straight away if already allowed. */
+@Composable
+private fun rememberLocationAsk(why: String, onRefused: () -> Unit, onReady: () -> Unit): () -> Unit {
+    val ctx = LocalContext.current
+    var explaining by rememberSaveable { mutableStateOf(false) }
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.values.any { it }) onReady() else onRefused()
+    }
+    if (explaining) AlertDialog(
+        onDismissRequest = { explaining = false },
+        title = { Text("Use your location?") },
+        text = { Text(why) },
+        confirmButton = { TextButton(onClick = { explaining = false; perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }) { Text("Continue") } },
+        dismissButton = { TextButton(onClick = { explaining = false; onRefused() }) { Text("Not now") } },
+    )
+    return { if (hasLocation(ctx)) onReady() else explaining = true }
+}
+
 /** Fills the weather field from the phone's GPS position. Only runs when tapped; a failure never changes the field. */
 @Composable
 fun WeatherFromGps(onResult: (String) -> Unit) {
@@ -544,13 +568,11 @@ fun WeatherFromGps(onResult: (String) -> Unit) {
             } finally { busy = false }
         }
     }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.any { it }) run() else note = "Location permission is needed to look up the local weather."
-    }
-    OutlinedButton(enabled = !busy, onClick = {
-        val has = androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == 0 ||
-            androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == 0
-        if (has) run() else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-    }) { Text("Fill weather from my GPS location") }
+    val weatherLocation = rememberLocationAsk(
+        why = "To fill in the weather, Hardhat Diary sends your position (to about 11 metres) to the MET Norway weather service when you tap this button. You can also type the weather yourself.",
+        onRefused = { note = "Weather was not looked up. Type it yourself, or allow location for Hardhat Diary in your phone's settings." },
+        onReady = { run() },
+    )
+    OutlinedButton(enabled = !busy, onClick = { weatherLocation() }) { Text("Fill weather from my GPS location") }
     if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

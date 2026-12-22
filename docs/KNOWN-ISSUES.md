@@ -4,7 +4,7 @@
 1. Camera, GPS stamp, weather, dictation, gallery picking, printing and the backup file picker are not covered by automated tests; check them on a real phone.
 2. Automated tests run on emulators only (Android 12 to 16), not on physical devices.
 3. The optimised (R8) build is only checked to launch; its screens are not tapped through.
-4. Location permission has no explanatory screen before the system prompt.
+4. (Fixed in 0.5.1) The app now explains why it wants location before Android asks.
 5. App ID `com.hardhatdiary.app` not yet confirmed; permanent after first Play upload.
 
 **Open, not started (Phase 5 onward)**
