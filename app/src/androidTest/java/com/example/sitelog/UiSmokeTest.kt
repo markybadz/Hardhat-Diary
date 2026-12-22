@@ -151,4 +151,13 @@ class UiSmokeTest {
         tap("Back"); waitText("Projects")
         tap("Guide"); waitText("Project management basics")
     }
+
+    @Test fun locationIsExplainedBeforeAndroidAsks() {
+        newProject()
+        tab("Diary"); tap("New diary entry")
+        tap("Fill weather from my GPS location")
+        waitText("Use your location?")
+        tap("Not now")
+        waitFor(By.textStartsWith("Weather was not looked up"), "the refusal note")
+    }
 }
