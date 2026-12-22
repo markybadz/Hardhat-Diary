@@ -36,6 +36,9 @@ class BackupRestoreTest {
         val f = File(ctx.filesDir, "photos").apply { mkdirs() }.let { File(it, "seed_${System.nanoTime()}.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) } }
         dao.insert(Photo(projectId = pid, ownerType = "entry", ownerId = e, path = f.path, takenAt = 5, lat = -12.5, lng = 121.0))
         dao.insert(Photo(projectId = pid, ownerType = "inspection", ownerId = insp, path = f.path, takenAt = 6))
+        dao.insert(Issue(projectId = pid, title = "Honeycomb", whys = "[\"poor vibration\"]", rootCause = "No checklist", correctiveAction = "Add one", fishbone = "{\"People\":[\"new crew\"]}"))
+        dao.update(dao.project(pid)!!.copy(raciRoles = "Owner,Foreman"))
+        dao.insert(RaciRow(projectId = pid, activity = "Pour", cells = "A,R"))
         return pid
     }
 
@@ -52,7 +55,9 @@ class BackupRestoreTest {
         assertEquals(2, photos.size)
         assertTrue(photos.all { File(it.path).exists() })
         assertEquals(-12.5, photos.first { it.ownerType == "entry" }.lat!!, 0.0)
-        assertEquals(1, dao.project(pid)?.let { 1 })            // original untouched
+        assertEquals("No checklist", dao.issuesAsc(newId).single().rootCause)
+        assertEquals("Owner,Foreman", dao.project(newId)!!.raciRoles)
+        assertEquals("A,R", dao.raciOnce(newId).single().cells)
         assertEquals(emptyList<String>(), store.integrityProblems())
     }
 

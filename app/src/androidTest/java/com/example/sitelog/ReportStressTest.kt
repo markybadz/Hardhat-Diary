@@ -64,6 +64,20 @@ class ReportStressTest {
         val i = store.newInspection(pid, Packs.names[0], "2026-12-21"); dao.update(dao.inspection(i)!!.copy(inspector = "A. Reyes"))
         dao.itemsOnce(i).forEachIndexed { k, it -> dao.updateItem(it.copy(result = if (k == 3) "Non-compliant" else "Compliant", note = if (k == 3) "Scaffold tag expired on level 4" else "")) }
         repeat(5) { k -> dao.insert(Issue(projectId = pid, title = "Punch item ${k + 1}: touch-up paint corridor $k", description = "Visible roller marks. Repaint before handover.", priority = listOf("Low", "Medium", "High")[k % 3], dueDate = "2026-12-${10 + k}", responsible = "Painting subcontractor")) }
+        // DEMO root cause analysis, RACI matrix and inspection photos (one camera, one imported without a date).
+        val bad = dao.insert(Issue(projectId = pid, title = "Honeycombing on column C4", location = "Level 3, grid C-4", priority = "High", responsible = "Concrete subcontractor", dueDate = "2026-12-28",
+            description = "Voids visible after stripping the formwork.",
+            whys = RootCause.encodeWhys(listOf("Concrete did not fill around the bars", "Vibration was too short", "Only one vibrator was working", "The spare was not checked before the pour", "No pre-pour equipment check")),
+            rootCause = "No pre-pour equipment check in the pour procedure", correctiveAction = "Add equipment check to the pour checklist; repair C4 to the engineer's method",
+            fishbone = RootCause.encodeFishbone(mapOf("People" to listOf("New vibrator operator", "No briefing"), "Method" to listOf("Lift too deep"), "Materials" to listOf("Slump below target"), "Equipment" to listOf("Spare vibrator broken"), "Environment" to listOf("Night pour, poor light")))))
+        dao.update(dao.project(pid)!!.copy(raciRoles = Raci.rolesCsv(Raci.starterRoles)))
+        Raci.starterRows.forEachIndexed { k, (act, cells) -> dao.insert(RaciRow(projectId = pid, activity = act, cells = cells, sort = k)) }
+        listOf("camera" to 1_797_874_200_000L, "gallery" to 0L).forEachIndexed { k, (src, at) ->
+            val f = File(dir, "demo_insp_$k.jpg"); stamped.copyTo(f, overwrite = true)
+            dao.insert(Photo(projectId = pid, ownerType = "inspection", ownerId = i, path = f.path, takenAt = at, tzId = "Asia/Manila", source = src, caption = "DEMO scaffold tag, level ${k + 3}"))
+        }
+        val f = File(dir, "demo_issue.jpg"); stamped.copyTo(f, overwrite = true)
+        dao.insert(Photo(projectId = pid, ownerType = "issue", ownerId = bad, path = f.path, takenAt = 1_797_874_200_000L, tzId = "Asia/Manila", caption = "DEMO column C4"))
         repeat(4) { store.newPm(pid, "RFI") }; repeat(4) { store.newPm(pid, "RISK") }; repeat(3) { store.newPm(pid, "CHANGE") }
         dao.pmAll(pid).forEach { dao.update(it.copy(title = "${PmKinds.titles[it.kind]} item ${it.number}: clarification of structural detail at grid ${it.number}", status = PmKinds.statuses(it.kind).first(), owner = "Structural engineer", dueDate = "2026-12-30", probability = 3 + it.number % 3, impact = 4)) }
         listOf("Foundations" to 100, "Structure" to 55, "MEP rough-in" to 20).forEach { (nm, pc) -> dao.insert(Milestone(projectId = pid, name = nm, plannedDate = "2027-01-15", percent = pc)) }

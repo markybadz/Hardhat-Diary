@@ -38,6 +38,7 @@ import java.util.*
 
 sealed interface Screen {
     data object Projects : Screen
+    data object Guide : Screen
     data class Home(val projectId: Long) : Screen
     data class Entry(val projectId: Long, val id: Long) : Screen
     data class IssueEdit(val projectId: Long, val id: Long) : Screen
@@ -60,7 +61,8 @@ fun SiteApp(vm: SiteViewModel = viewModel()) {
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.statusBarsPadding().navigationBarsPadding().imePadding()) {
             when (val s = screen) {
-                Screen.Projects -> ProjectsScreen(vm) { screen = Screen.Home(it) }
+                Screen.Projects -> ProjectsScreen(vm, openGuide = { screen = Screen.Guide }) { screen = Screen.Home(it) }
+                Screen.Guide -> GuideScreen(onBack = { screen = Screen.Projects })
                 is Screen.Home -> HomeScreen(vm, s.projectId, onBack = { screen = Screen.Projects },
                     openEntry = { screen = Screen.Entry(s.projectId, it) }, openIssue = { screen = Screen.IssueEdit(s.projectId, it) },
                     openPm = { screen = Screen.PmEdit(s.projectId, it) }, openInspection = { screen = Screen.InspEdit(s.projectId, it) })
@@ -77,6 +79,7 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
     save = { s ->
         when (s) {
             Screen.Projects -> "p"
+            Screen.Guide -> "g"
             is Screen.Home -> "h:${s.projectId}"
             is Screen.Entry -> "e:${s.projectId}:${s.id}"
             is Screen.IssueEdit -> "i:${s.projectId}:${s.id}"
@@ -88,6 +91,7 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
         runCatching {
         val p = str.split(":")
         when (p[0]) {
+            "g" -> Screen.Guide
             "h" -> Screen.Home(p[1].toLong())
             "e" -> Screen.Entry(p[1].toLong(), p[2].toLong())
             "i" -> Screen.IssueEdit(p[1].toLong(), p[2].toLong())
@@ -118,7 +122,7 @@ fun Bar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowSco
 }
 
 @Composable
-fun ColumnScope.ProjectsScreen(vm: SiteViewModel, open: (Long) -> Unit) {
+fun ColumnScope.ProjectsScreen(vm: SiteViewModel, openGuide: () -> Unit, open: (Long) -> Unit) {
     val ctx = LocalContext.current
     val projects by vm.projects.collectAsStateWithLifecycle(emptyList())
     var adding by remember { mutableStateOf(false) }
@@ -131,6 +135,7 @@ fun ColumnScope.ProjectsScreen(vm: SiteViewModel, open: (Long) -> Unit) {
     var themeDialog by remember { mutableStateOf(false) }
     if (themeDialog) ThemeDialog { themeDialog = false }
     Bar("Projects", actions = {
+        BarButton("Guide") { openGuide() }
         BarButton("Theme") { themeDialog = true }
         BarButton(if (working) "Checking..." else "Restore", enabled = !working) { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
     })
@@ -191,13 +196,14 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
     val milestones by vm.dao.milestones(pid).collectAsStateWithLifecycle(emptyList())
     val inspections by vm.dao.inspections(pid).collectAsStateWithLifecycle(emptyList())
     val allItems by vm.dao.allItems(pid).collectAsStateWithLifecycle(emptyList())
+    val raci by vm.dao.raciRows(pid).collectAsStateWithLifecycle(emptyList())
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var editProject by remember { mutableStateOf(false) }
     var printAfter by rememberSaveable { mutableStateOf(false) }
     var photosTick by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "Report")
+    val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "RACI", "Report")
 
     Bar(project?.name ?: "", onBack, actions = {
         BarButton("Edit") { editProject = true }
@@ -264,9 +270,10 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
             }
             4, 5, 6 -> PmList(vm, pid, listOf("RFI", "RISK", "CHANGE")[tab - 4], pm, openPm)
             7 -> MilestonesTab(vm, pid, milestones)
+            8 -> project?.let { RaciTab(vm, it, raci) }
             else -> Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("PDF site report", style = MaterialTheme.typography.titleMedium)
-                Text("Cover with key figures, progress bars, diary with dated GPS-stamped photos, inspections, issues, and the RFI, risk and change registers. ${entries.size} diary entries, ${issues.size} issues.")
+                Text("Cover with key figures, progress bars, diary and inspection photos with their dates, issues with any 5 Whys and fishbone analysis, the RFI, risk and change registers, and the RACI matrix. ${entries.size} diary entries, ${issues.size} issues.")
                 fun share(r: Result<File>, mime: String) {
                     busy = false
                     r.onSuccess { f ->
@@ -384,10 +391,16 @@ fun ColumnScope.IssueScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     var open by rememberSaveable { mutableStateOf(i.open) }
     var due by rememberSaveable { mutableStateOf(i.dueDate) }
     var resp by rememberSaveable { mutableStateOf(i.responsible) }
+    var rootCause by rememberSaveable { mutableStateOf(i.rootCause) }
+    var action by rememberSaveable { mutableStateOf(i.correctiveAction) }
+    var whys by rememberSaveable { mutableStateOf(ArrayList(RootCause.decodeWhys(i.whys))) }
+    var causes by rememberSaveable { mutableStateOf(ArrayList(RootCause.CATEGORIES.map { c -> RootCause.decodeFishbone(i.fishbone)[c].orEmpty().joinToString("\n") })) }
     val photos by vm.dao.photos("issue", id).collectAsStateWithLifecycle(emptyList())
-    fun issueNow() = i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open, dueDate = due, responsible = resp)
+    fun issueNow() = i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open, dueDate = due, responsible = resp,
+        rootCause = rootCause.trim(), correctiveAction = action.trim(), whys = RootCause.encodeWhys(whys),
+        fishbone = RootCause.encodeFishbone(RootCause.CATEGORIES.mapIndexed { n, c -> c to RootCause.causesFromText(causes[n]) }.toMap()))
     DisposableEffect(Unit) { onDispose { vm.saveIssue(issueNow()) } }
-    val saveState by rememberAutoSave(title, desc, loc, prio, open, due, resp) { vm.saveIssue(issueNow()) }
+    val saveState by rememberAutoSave(title, desc, loc, prio, open, due, resp, rootCause, action, whys, causes) { vm.saveIssue(issueNow()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SaveStatus(saveState)
@@ -402,6 +415,11 @@ fun ColumnScope.IssueScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
             listOf("Low", "Medium", "High").forEach { p -> FilterChip(selected = prio == p, onClick = { prio = p }, label = { Text(p) }) }
         }
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Open"); Spacer(Modifier.width(8.dp)); Switch(open, { open = it }); Spacer(Modifier.width(8.dp)); Text(if (open) "Open" else "Closed") }
+        RootCauseSection(title,
+            whys, { n, v -> whys = ArrayList(whys).also { it[n] = v } },
+            rootCause, { rootCause = it },
+            action, { action = it },
+            causes, { n, v -> causes = ArrayList(causes).also { it[n] = v } })
         PhotoSection(vm, pid, "issue", id, photos)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = close) { Text("Save and close") }
@@ -433,34 +451,51 @@ fun PhotoSection(vm: SiteViewModel, pid: Long, type: String, ownerId: Long, phot
             androidx.core.content.ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == 0
         if (has) launchCamera() else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }) { Text("Take photo (date and GPS stamped)") }
+    var importing by remember { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        importing = uris.isNotEmpty()
+        if (uris.isNotEmpty()) vm.importPhotos(pid, type, ownerId, uris) { failed ->
+            importing = false
+            if (failed > 0) android.widget.Toast.makeText(ctx, "$failed picture(s) could not be read.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    OutlinedButton(onClick = { pick.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Add from gallery") }
+    if (importing) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Adding pictures...", style = MaterialTheme.typography.bodySmall) }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(photos, key = { it.id }) { p ->
             val bmp by produceState<Bitmap?>(null, p.path) {
                 value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(p.path, BitmapFactory.Options().apply { inSampleSize = 8 }) }
             }
             Column(Modifier.width(120.dp).clickable { editing = p }) {
-                bmp?.let { Image(it.asImageBitmap(), "Photo taken ${DateUtil.stamp(p.takenAt, p.tzId)}", Modifier.size(120.dp), contentScale = ContentScale.Crop) }
+                bmp?.let { Image(it.asImageBitmap(), "Photo, ${photoWhen(p)}", Modifier.size(120.dp), contentScale = ContentScale.Crop) }
                 Text(p.caption.ifBlank { "Add caption" }, style = MaterialTheme.typography.bodySmall, maxLines = 1)
             }
         }
     }
     editing?.let { p ->
         var cap by remember(p.id) { mutableStateOf(p.caption) }
+        var typed by remember(p.id) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { editing = null },
             title = { Text("Photo") },
             text = {
-                Column {
-                    Text(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(p.takenAt)) +
-                        (if (p.lat != null) String.format(Locale.US, "  %.5f, %.5f", p.lat, p.lng) else "  (no GPS)"), style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(cap, { cap = it }, label = { Text("Caption") }, singleLine = true)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(photoWhen(p), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(cap, { cap = it }, label = { Text("Caption (e.g. which checklist item)") }, singleLine = true)
+                    if (p.source != "camera" && p.origPath.isNotBlank() && (p.takenAt <= 0L || p.source == "gallery_manual"))
+                        DateField("Date taken (typed by you, marked as such)", typed) { typed = it }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.saveCaption(p, cap.trim()); editing = null }) { Text("Save") } },
+            confirmButton = { TextButton(onClick = { vm.savePhotoDetails(p, cap.trim(), typed); editing = null }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { vm.deletePhoto(p); editing = null }) { Text("Delete photo") } },
         )
     }
 }
+
+private fun photoWhen(p: Photo): String =
+    if (p.source == "camera") DateUtil.stamp(p.takenAt, p.tzId) + (if (p.lat != null) String.format(Locale.US, "  %.5f, %.5f", p.lat, p.lng) else "  (no GPS)")
+    else PhotoStamp.imported(p.takenAt, p.lat, p.lng, p.source == "gallery_manual", p.tzId)
+
 
 
 /** Fills the weather field from the phone's GPS position. Only runs when tapped; a failure never changes the field. */

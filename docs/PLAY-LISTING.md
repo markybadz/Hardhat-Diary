@@ -20,11 +20,13 @@ DAILY SITE DIARY
 STAMPED PHOTOS
 - Photos carry the date, time and GPS position
 - The original photo is kept untouched
+- Add pictures from your gallery; they show the date stored in the file, or "date not recorded"
 - Add photos to diary entries, issues and inspections
 
 ISSUES AND PUNCH LIST
 - Priority, responsible party, due date and overdue flags
 - Raise an issue straight from a failed inspection item
+- 5 Whys and fishbone diagram for finding root causes
 
 INSPECTIONS
 - Ready checklists for safety, quality, indoor air quality, waste and environment, and handover
@@ -33,6 +35,8 @@ INSPECTIONS
 PROJECT REGISTERS
 - RFIs, risks (probability times impact), change log and milestone progress
 - A live overview calculated from your own records
+- RACI responsibility matrix
+- Short built-in project management guidelines
 
 PDF REPORTS AND BACKUP
 - Weekly and full reports on A4 or US Letter, ready to print or share

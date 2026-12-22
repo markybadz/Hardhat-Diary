@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import androidx.room.withTransaction
 import com.example.sitelog.data.*
 import com.example.sitelog.pdf.ReportBuilder
 import com.example.sitelog.pdf.DataExport
@@ -16,7 +17,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class SiteViewModel(app: Application) : AndroidViewModel(app) {
-    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+    private val db: SiteDb = Room.databaseBuilder(app, SiteDb::class.java, "sitelog.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
     val store = SiteStore(db)
     val dao: SiteDao = db.dao()
     /** Serialises editor writes so an older save can never land after a newer one. */
@@ -47,6 +48,31 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
     fun addMilestone(projectId: Long, name: String, date: String) = viewModelScope.launch { dao.insert(Milestone(projectId = projectId, name = name.trim(), plannedDate = date)) }
     fun saveMilestone(m: Milestone) = viewModelScope.launch { dao.update(m) }
     fun deleteMilestone(id: Long) = viewModelScope.launch { dao.deleteMilestone(id) }
+
+    fun setRaciRoles(p: Project, roles: List<String>) = viewModelScope.launch {
+        // Keep each row's letters under the same role name when columns are renamed, added or removed.
+        val old = Raci.roles(p.raciRoles)
+        db.withTransaction {
+            dao.raciOnce(p.id).forEach { r ->
+                val cells = Raci.cells(r.cells, old.size)
+                dao.update(r.copy(cells = Raci.encode(roles.mapIndexed { i, name -> cells.getOrNull(old.indexOf(name)) ?: (if (old.size == roles.size) cells[i] else "") })))
+            }
+            dao.project(p.id)?.let { dao.update(it.copy(raciRoles = Raci.rolesCsv(roles))) }
+        }
+    }
+    fun addRaci(projectId: Long, activity: String) = viewModelScope.launch {
+        dao.insert(RaciRow(projectId = projectId, activity = activity.trim(), sort = (dao.raciOnce(projectId).maxOfOrNull { it.sort } ?: -1) + 1))
+    }
+    fun saveRaci(r: RaciRow) = viewModelScope.launch { writeLock.withLock { dao.update(r) } }
+    fun deleteRaci(id: Long) = viewModelScope.launch { dao.deleteRaci(id) }
+    fun loadRaciExample(projectId: Long) = viewModelScope.launch {
+        db.withTransaction {
+            val p = dao.project(projectId) ?: return@withTransaction
+            if (dao.raciOnce(projectId).isNotEmpty()) return@withTransaction
+            dao.update(p.copy(raciRoles = Raci.rolesCsv(Raci.starterRoles)))
+            Raci.starterRows.forEachIndexed { i, (a, c) -> dao.insert(RaciRow(projectId = projectId, activity = a, cells = c, sort = i)) }
+        }
+    }
 
     fun newInspection(projectId: Long, pack: String, onDone: (Long) -> Unit) = viewModelScope.launch { onDone(store.newInspection(projectId, pack, today())) }
     fun saveInspection(i: Inspection) = viewModelScope.launch { writeLock.withLock { dao.update(i) } }
@@ -136,7 +162,19 @@ class SiteViewModel(app: Application) : AndroidViewModel(app) {
         }
         dao.insert(row)
     }
-    fun saveCaption(p: Photo, caption: String) = viewModelScope.launch { dao.update(p.copy(caption = caption)) }
+    /** Imports pictures chosen in the system photo picker. [onDone] gets the number that could not be read. */
+    fun importPhotos(projectId: Long, ownerType: String, ownerId: Long, uris: List<android.net.Uri>, onDone: (Int) -> Unit) = viewModelScope.launch {
+        var failed = 0
+        for (uri in uris) {
+            val row = withContext(Dispatchers.IO) { PhotoTools.importGallery(getApplication(), uri, projectId, ownerType, ownerId) }
+            if (row == null) failed++ else dao.insert(row)
+        }
+        onDone(failed)
+    }
+    fun savePhotoDetails(p: Photo, caption: String, typedDate: String) = viewModelScope.launch {
+        val captioned = p.copy(caption = caption)
+        dao.update(if (typedDate.isBlank()) captioned else withContext(Dispatchers.IO) { PhotoTools.setTypedDate(captioned, typedDate) })
+    }
     fun deletePhoto(p: Photo) = viewModelScope.launch {
         withContext(Dispatchers.IO) { deleteFiles(p.files()) }; dao.deletePhoto(p.id)
     }

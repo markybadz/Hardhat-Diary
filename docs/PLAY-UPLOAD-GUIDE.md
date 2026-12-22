@@ -5,7 +5,7 @@ Do the steps in this order. Everything marked **YOU** needs your Google account 
 ## What is ready in this repo
 | Item | Where |
 |---|---|
-| Signed app bundle (AAB), version 0.4.2 (code 7) | `release/HardhatDiary-0.4.2.aab` |
+| Signed app bundle (AAB), version 0.4.3 (code 8) | `release/HardhatDiary-0.4.3.aab` |
 | Store text, data safety and content rating answers | `docs/PLAY-LISTING.md` |
 | Icon (512 px) and feature graphic | `docs/play-assets/` |
 | Privacy policy page | `docs/privacy.html` |
@@ -34,7 +34,7 @@ Paste the name and descriptions, upload `icon-512.png` and `feature-graphic-1024
 ## Step 5. First upload: Internal testing
 1. **Testing > Internal testing > Create new release**.
 2. When asked, **turn on Play App Signing** (recommended). Google keeps the final app signing key. The key in `private/` is only your upload key.
-3. Upload `release/HardhatDiary-0.4.2.aab` (download it from GitHub). Release name `0.4.2`, release notes: `First test release.`
+3. Upload `release/HardhatDiary-0.4.3.aab` (download it from GitHub). Release name `0.4.3`, release notes: `First test release.`
 4. **Testers** tab: create an email list and add yourself and others (up to 100). Save, then **Review release > Start rollout**.
 5. Copy the **opt-in link**, open it on your phone while signed in with a tester account, and install from Play.
 

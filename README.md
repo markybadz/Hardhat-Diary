@@ -1,15 +1,15 @@
 # Hardhat Diary (pilot)
 
-Offline Android site diary for any construction project: daily diary with date and GPS-stamped photos, checklist inspections (safety, quality, IAQ, waste, handover), issues/punch list with due dates, RFIs, risk register (probability x impact), change log, milestone progress, a live overview, weekly and full PDF reports, and CSV+photos ZIP backup. Works fully offline.
+Offline Android site diary for any construction project: daily diary with date and GPS-stamped photos, checklist inspections (safety, quality, IAQ, waste, handover), issues/punch list with due dates, RFIs, risk register (probability x impact), change log, milestone progress, a live overview, weekly and full PDF reports, and CSV+photos ZIP backup. New in 0.4.3: project management guidelines, a RACI matrix, 5 Whys and fishbone on issues, and photos from your gallery. Works fully offline.
 
 Stack: Kotlin, Jetpack Compose, Room. minSdk 26, targetSdk 36.
 
 ## Download the test APK (Android)
-**[Download HardhatDiary-0.4.2-test.apk](https://github.com/markybadz/Hardhat-Diary/raw/main/release/HardhatDiary-0.4.2-test.apk)**
-Open the link on your phone, tap the downloaded file and allow "install unknown apps" when asked. It is a debug-signed test build (not the Play Store build) signed with the same key as the earlier test APKs, so it installs over them and keeps your entries. Not yet tested on a real phone: camera, GPS, print dialog and file pickers. Please report anything that breaks.
+**[Download HardhatDiary-0.4.3-test.apk](https://github.com/markybadz/Hardhat-Diary/raw/main/release/HardhatDiary-0.4.3-test.apk)**
+Open the link on your phone, tap the downloaded file and allow "install unknown apps" when asked. It is an optimised test build (not the Play Store build) signed with the same key as the earlier test APKs, so it installs over them and keeps your entries. Not yet tested on a real phone: camera, GPS, print dialog and file pickers. Please report anything that breaks.
 
 ## Publishing to Google Play
-See `docs/PLAY-UPLOAD-GUIDE.md` (steps), `docs/PLAY-LISTING.md` (store text and form answers), `docs/play-assets/` (icon, feature graphic) and `docs/privacy.html` (privacy policy, served by GitHub Pages from `/docs`). The signed bundle is `release/HardhatDiary-0.4.2.aab`. The upload key is never committed.
+See `docs/PLAY-UPLOAD-GUIDE.md` (steps), `docs/PLAY-LISTING.md` (store text and form answers), `docs/play-assets/` (icon, feature graphic) and `docs/privacy.html` (privacy policy, served by GitHub Pages from `/docs`). The signed bundle is `release/HardhatDiary-0.4.3.aab`. The upload key is never committed.
 
 Weather uses MET Norway's free forecast service (CC BY 4.0, no API key) and is only called when the user taps the weather button.
 
