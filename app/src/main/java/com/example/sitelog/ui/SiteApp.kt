@@ -40,6 +40,8 @@ sealed interface Screen {
     data class Home(val projectId: Long) : Screen
     data class Entry(val projectId: Long, val id: Long) : Screen
     data class IssueEdit(val projectId: Long, val id: Long) : Screen
+    data class PmEdit(val projectId: Long, val id: Long) : Screen
+    data class InspEdit(val projectId: Long, val id: Long) : Screen
 }
 
 @Composable
@@ -49,6 +51,8 @@ fun SiteApp(vm: SiteViewModel = viewModel()) {
         screen = when (val s = screen) {
             is Screen.Entry -> Screen.Home(s.projectId)
             is Screen.IssueEdit -> Screen.Home(s.projectId)
+            is Screen.PmEdit -> Screen.Home(s.projectId)
+            is Screen.InspEdit -> Screen.Home(s.projectId)
             else -> Screen.Projects
         }
     }
@@ -57,7 +61,10 @@ fun SiteApp(vm: SiteViewModel = viewModel()) {
             when (val s = screen) {
                 Screen.Projects -> ProjectsScreen(vm) { screen = Screen.Home(it) }
                 is Screen.Home -> HomeScreen(vm, s.projectId, onBack = { screen = Screen.Projects },
-                    openEntry = { screen = Screen.Entry(s.projectId, it) }, openIssue = { screen = Screen.IssueEdit(s.projectId, it) })
+                    openEntry = { screen = Screen.Entry(s.projectId, it) }, openIssue = { screen = Screen.IssueEdit(s.projectId, it) },
+                    openPm = { screen = Screen.PmEdit(s.projectId, it) }, openInspection = { screen = Screen.InspEdit(s.projectId, it) })
+                is Screen.PmEdit -> PmScreen(vm, s.projectId, s.id) { screen = Screen.Home(s.projectId) }
+                is Screen.InspEdit -> InspectionScreen(vm, s.projectId, s.id) { screen = Screen.Home(s.projectId) }
                 is Screen.Entry -> EntryScreen(vm, s.projectId, s.id) { screen = Screen.Home(s.projectId) }
                 is Screen.IssueEdit -> IssueScreen(vm, s.projectId, s.id) { screen = Screen.Home(s.projectId) }
             }
@@ -72,6 +79,8 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
             is Screen.Home -> "h:${s.projectId}"
             is Screen.Entry -> "e:${s.projectId}:${s.id}"
             is Screen.IssueEdit -> "i:${s.projectId}:${s.id}"
+            is Screen.PmEdit -> "m:${s.projectId}:${s.id}"
+            is Screen.InspEdit -> "n:${s.projectId}:${s.id}"
         }
     },
     restore = { str ->
@@ -80,6 +89,8 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
             "h" -> Screen.Home(p[1].toLong())
             "e" -> Screen.Entry(p[1].toLong(), p[2].toLong())
             "i" -> Screen.IssueEdit(p[1].toLong(), p[2].toLong())
+            "m" -> Screen.PmEdit(p[1].toLong(), p[2].toLong())
+            "n" -> Screen.InspEdit(p[1].toLong(), p[2].toLong())
             else -> Screen.Projects
         }
     },
@@ -118,7 +129,7 @@ fun ColumnScope.ProjectsScreen(vm: SiteViewModel, open: (Long) -> Unit) {
         FloatingActionButton(onClick = { adding = true }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) { Text("+", style = MaterialTheme.typography.headlineMedium) }
     }
     if (adding) {
-        var name by remember { mutableStateOf("") }; var loc by remember { mutableStateOf("") }; var client by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf("") }; var loc by remember { mutableStateOf("") }; var client by remember { mutableStateOf("") }; var units by remember { mutableStateOf("Metric") }
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("New project") },
@@ -127,32 +138,43 @@ fun ColumnScope.ProjectsScreen(vm: SiteViewModel, open: (Long) -> Unit) {
                     OutlinedTextField(name, { name = it }, label = { Text("Project name") }, singleLine = true)
                     OutlinedTextField(loc, { loc = it }, label = { Text("Location") }, singleLine = true)
                     OutlinedTextField(client, { client = it }, label = { Text("Client / owner") }, singleLine = true)
+                    UnitsChips(units) { units = it }
                 }
             },
-            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { adding = false; vm.addProject(name, loc, client) { open(it) } }) { Text("Create") } },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { adding = false; vm.addProject(name, loc, client, units) { open(it) } }) { Text("Create") } },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
         )
     }
 }
 
 @Composable
-fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, openEntry: (Long) -> Unit, openIssue: (Long) -> Unit) {
+fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, openEntry: (Long) -> Unit, openIssue: (Long) -> Unit, openPm: (Long) -> Unit, openInspection: (Long) -> Unit) {
     val ctx = LocalContext.current
-    val project by produceState<Project?>(null, pid) { value = vm.dao.project(pid) }
+    val project by vm.dao.projectFlow(pid).collectAsStateWithLifecycle(null)
     val entries by vm.dao.diary(pid).collectAsStateWithLifecycle(emptyList())
     val counts by vm.dao.entryPhotoCounts(pid).collectAsStateWithLifecycle(emptyList())
     val issues by vm.dao.issues(pid).collectAsStateWithLifecycle(emptyList())
+    val pm by vm.dao.pmFlow(pid).collectAsStateWithLifecycle(emptyList())
+    val milestones by vm.dao.milestones(pid).collectAsStateWithLifecycle(emptyList())
+    val inspections by vm.dao.inspections(pid).collectAsStateWithLifecycle(emptyList())
+    val allItems by vm.dao.allItems(pid).collectAsStateWithLifecycle(emptyList())
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var editProject by remember { mutableStateOf(false) }
+    val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "Report")
 
-    Bar(project?.name ?: "", onBack, actions = { TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = androidx.compose.ui.graphics.Color.White) } })
-    TabRow(selectedTabIndex = tab) {
-        listOf("Diary", "Issues", "Report").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
+    Bar(project?.name ?: "", onBack, actions = {
+        TextButton(onClick = { editProject = true }) { Text("Edit", color = androidx.compose.ui.graphics.Color.White) }
+        TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = androidx.compose.ui.graphics.Color.White) }
+    })
+    ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+        tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
     }
     Box(Modifier.fillMaxWidth().weight(1f)) {
         when (tab) {
-            0 -> {
+            0 -> OverviewTab(vm, issues, pm, milestones, allItems, entries, project)
+            1 -> {
                 LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(entries, key = { it.id }) { e ->
                         val n = counts.firstOrNull { it.ownerId == e.id }?.n ?: 0
@@ -167,35 +189,74 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
                 }
                 ExtendedFloatingActionButton(onClick = { vm.newEntry(pid, openEntry) }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) { Text("New diary entry") }
             }
-            1 -> {
+            2 -> {
+                var picking by remember { mutableStateOf(false) }
+                LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(inspections, key = { it.id }) { i ->
+                        val its = allItems.filter { it.inspectionId == i.id }
+                        val comp = KpiCalc.compliance(its)
+                        Card(Modifier.fillMaxWidth().clickable { openInspection(i.id) }) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text(i.pack, fontWeight = FontWeight.Bold)
+                                Text("${i.date}  |  ${comp?.let { "$it% compliant" } ?: "not scored yet"}  |  ${its.count { it.result == "Non-compliant" }} non-compliant", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                ExtendedFloatingActionButton(onClick = { picking = true }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) { Text("New inspection") }
+                if (picking) AlertDialog(onDismissRequest = { picking = false }, title = { Text("Choose a checklist") },
+                    text = { Column { Packs.names.forEach { n -> TextButton(onClick = { picking = false; vm.newInspection(pid, n, openInspection) }) { Text(n) } } } },
+                    confirmButton = {}, dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } })
+            }
+            3 -> {
+                val today = vm.today()
                 LazyColumn(contentPadding = PaddingValues(12.dp, 12.dp, 12.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(issues, key = { it.id }) { i ->
+                        val late = i.open && KpiCalc.overdue(i.dueDate, today)
                         Card(Modifier.fillMaxWidth().clickable { openIssue(i.id) }) {
                             Column(Modifier.padding(14.dp)) {
                                 Text(i.title.ifBlank { "(untitled)" }, fontWeight = FontWeight.Bold)
-                                Text((if (i.open) "OPEN" else "CLOSED") + "  |  ${i.priority}" + if (i.location.isNotBlank()) "  |  ${i.location}" else "", style = MaterialTheme.typography.bodySmall)
+                                Text((if (late) "OVERDUE" else if (i.open) "OPEN" else "CLOSED") + "  |  ${i.priority}" + (if (i.location.isNotBlank()) "  |  ${i.location}" else "") + (if (i.dueDate.isNotBlank()) "  |  due ${i.dueDate}" else ""),
+                                    style = MaterialTheme.typography.bodySmall, color = if (late) androidx.compose.ui.graphics.Color(0xFFB91C1C) else androidx.compose.ui.graphics.Color.Unspecified)
                             }
                         }
                     }
                 }
                 ExtendedFloatingActionButton(onClick = { vm.newIssue(pid, openIssue) }, Modifier.align(Alignment.BottomEnd).padding(16.dp)) { Text("New issue") }
             }
-            else -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            4, 5, 6 -> PmList(vm, pid, listOf("RFI", "RISK", "CHANGE")[tab - 4], pm, openPm)
+            7 -> MilestonesTab(vm, pid, milestones)
+            else -> Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("PDF site report", style = MaterialTheme.typography.titleMedium)
-                Text("Includes every diary entry with its dated, GPS-stamped photos, plus the full issue list. ${entries.size} entries, ${issues.size} issues.")
-                Button(enabled = !busy, onClick = {
-                    busy = true
-                    vm.buildReport(pid) { r ->
-                        busy = false
-                        r.onSuccess { f ->
-                            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
-                            val i = Intent(Intent.ACTION_SEND).apply { type = "application/pdf"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                            ctx.startActivity(Intent.createChooser(i, "Share report"))
-                        }.onFailure { android.widget.Toast.makeText(ctx, "Report failed: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
-                    }
-                }) { Text(if (busy) "Building..." else "Generate and share PDF") }
+                Text("Cover with key figures, progress bars, diary with dated GPS-stamped photos, inspections, issues, and the RFI, risk and change registers. ${entries.size} diary entries, ${issues.size} issues.")
+                fun share(r: Result<File>, mime: String) {
+                    busy = false
+                    r.onSuccess { f ->
+                        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+                        val i = Intent(Intent.ACTION_SEND).apply { type = mime; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                        ctx.startActivity(Intent.createChooser(i, "Share"))
+                    }.onFailure { android.widget.Toast.makeText(ctx, "Failed: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                }
+                Button(enabled = !busy, onClick = { busy = true; vm.buildReport(pid, true) { share(it, "application/pdf") } }) { Text(if (busy) "Working..." else "Weekly report (last 7 days)") }
+                Button(enabled = !busy, onClick = { busy = true; vm.buildReport(pid, false) { share(it, "application/pdf") } }) { Text("Full report (all entries)") }
+                HorizontalDivider()
+                Text("Backup and export", style = MaterialTheme.typography.titleMedium)
+                Text("A ZIP with CSV files for every register plus all photos. Keep it as a backup or open the CSVs in Excel.")
+                OutlinedButton(enabled = !busy, onClick = { busy = true; vm.exportData(pid) { share(it, "application/zip") } }) { Text("Export data (ZIP)") }
             }
         }
+    }
+    if (editProject) project?.let { p ->
+        var name by remember { mutableStateOf(p.name) }; var loc by remember { mutableStateOf(p.location) }; var client by remember { mutableStateOf(p.client) }; var units by remember { mutableStateOf(p.units) }
+        AlertDialog(onDismissRequest = { editProject = false }, title = { Text("Edit project") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Project name") }, singleLine = true)
+                OutlinedTextField(loc, { loc = it }, label = { Text("Location") }, singleLine = true)
+                OutlinedTextField(client, { client = it }, label = { Text("Client / owner") }, singleLine = true)
+                UnitsChips(units) { units = it }
+            } },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { editProject = false; vm.updateProject(p.copy(name = name.trim(), location = loc.trim(), client = client.trim(), units = units)) }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editProject = false }) { Text("Cancel") } })
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
@@ -222,7 +283,7 @@ fun ColumnScope.EntryScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     DisposableEffect(Unit) { onDispose { vm.saveEntry(current()) } }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(date, { date = it }, label = { Text("Date (yyyy-MM-dd)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        DateField("Date", date, allowClear = false) { date = it }
         OutlinedTextField(weather, { weather = it }, label = { Text("Weather") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(manpower, { manpower = it.filter(Char::isDigit) }, label = { Text("Workers on site") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(work, { work = it }, label = { Text("Work done today") }, minLines = 3, modifier = Modifier.fillMaxWidth())
@@ -249,13 +310,17 @@ fun ColumnScope.IssueScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     var loc by remember { mutableStateOf(i.location) }
     var prio by remember { mutableStateOf(i.priority) }
     var open by remember { mutableStateOf(i.open) }
+    var due by remember { mutableStateOf(i.dueDate) }
+    var resp by remember { mutableStateOf(i.responsible) }
     val photos by vm.dao.photos("issue", id).collectAsStateWithLifecycle(emptyList())
-    DisposableEffect(Unit) { onDispose { vm.saveIssue(i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open)) } }
+    DisposableEffect(Unit) { onDispose { vm.saveIssue(i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open, dueDate = due, responsible = resp)) } }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(loc, { loc = it }, label = { Text("Location on site (e.g. Level 3, Grid C-4)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(desc, { desc = it }, label = { Text("Description") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(resp, { resp = it }, label = { Text("Responsible (person or contractor)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        DateField("Due date", due) { due = it }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Priority")
             listOf("Low", "Medium", "High").forEach { p -> FilterChip(selected = prio == p, onClick = { prio = p }, label = { Text(p) }) }

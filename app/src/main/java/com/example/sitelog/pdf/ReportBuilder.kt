@@ -59,6 +59,27 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         }
         y += gap
     }
+    private fun tile(x: Float, w: Float, value: String, label: String, warn: Boolean = false) {
+        val bg = Paint().apply { color = if (warn) Color.rgb(254, 226, 226) else Color.rgb(254, 243, 199) }
+        c.drawRoundRect(RectF(x, y, x + w, y + 46f), 6f, 6f, bg)
+        c.drawText(value, x + 8f, y + 24f, tp(18f, if (warn) Color.rgb(185, 28, 28) else dark, true))
+        c.drawText(label, x + 8f, y + 38f, tp(8f, grey))
+    }
+    private fun bar(label: String, pct: Int, sub: String) {
+        ensure(24f)
+        c.drawText(label.take(48), M, y + 10f, tp(10f))
+        c.drawText("$pct%  $sub", W - M - 150f, y + 10f, tp(9f, grey))
+        val w = W - 2 * M
+        c.drawRoundRect(RectF(M, y + 14f, M + w, y + 20f), 3f, 3f, Paint().apply { color = Color.rgb(229, 231, 235) })
+        c.drawRoundRect(RectF(M, y + 14f, M + w * pct.coerceIn(0, 100) / 100f, y + 20f), 3f, 3f, Paint().apply { color = amber })
+        y += 28f
+    }
+    private fun row(cols: List<Pair<String, Float>>, paint: TextPaint) {
+        ensure(16f)
+        var x = M
+        for ((t, w) in cols) { c.drawText(t.take((w / (paint.textSize * 0.5f)).toInt()), x, y + 11f, paint); x += w }
+        y += 15f
+    }
     private fun heading(s: String) {
         ensure(40f)
         y += 8f
@@ -105,30 +126,47 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
         return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s })
     }
 
-    suspend fun build(projectId: Long): File {
+    suspend fun build(projectId: Long, weekly: Boolean = false): File {
         val project = dao.project(projectId) ?: error("Project missing")
-        val entries = dao.diaryAsc(projectId)
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val today = fmt.format(Date())
+        val weekAgo = fmt.format(Date(System.currentTimeMillis() - 6 * 86_400_000L))
+        val allEntries = dao.diaryAsc(projectId)
+        val entries = if (weekly) allEntries.filter { it.date in weekAgo..today } else allEntries
         val issues = dao.issuesAsc(projectId)
-        footer = "${project.name} - Site report"
+        val pm = dao.pmAll(projectId)
+        val milestones = dao.milestonesOnce(projectId)
+        val inspections = dao.inspectionsAsc(projectId).filter { !weekly || it.date in weekAgo..today }
+        val inspItems = inspections.associateWith { dao.itemsOnce(it.id) }
+        val kpi = KpiCalc.compute(issues, pm, milestones, dao.allItemsOnce(projectId), allEntries, today, weekAgo)
+        footer = "${project.name} - ${if (weekly) "Weekly" else "Full"} site report"
         newPage()
 
-        c.drawRect(0f, 0f, W.toFloat(), 90f, Paint().apply { color = amber })
-        c.drawText("SITE REPORT", M, 42f, tp(24f, Color.WHITE, true))
+        c.drawRect(0f, 0f, W.toFloat(), 96f, Paint().apply { color = amber })
+        c.drawText(if (weekly) "WEEKLY SITE REPORT" else "SITE REPORT", M, 42f, tp(24f, Color.WHITE, true))
         c.drawText(project.name, M, 68f, tp(14f, Color.WHITE))
-        y = 110f
-        if (project.location.isNotBlank()) text("Location: ${project.location}", tp(11f))
-        if (project.client.isNotBlank()) text("Client: ${project.client}", tp(11f))
-        text("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date())}", tp(10f, grey))
-        val openIssues = issues.count { it.open }
-        text("${entries.size} diary entries  |  ${issues.size} issues ($openIssues open)", tp(11f, dark, true), 8f)
+        c.drawText(if (weekly) "$weekAgo to $today" else "Up to $today", M, 86f, tp(9.5f, Color.WHITE))
+        y = 112f
+        listOfNotNull(project.location.takeIf { it.isNotBlank() }?.let { "Location: $it" }, project.client.takeIf { it.isNotBlank() }?.let { "Client: $it" }, "Units: ${project.units}")
+            .forEach { text(it, tp(10.5f), 1f) }
+        y += 8f
 
-        heading("Daily site diary")
-        if (entries.isEmpty()) text("No diary entries recorded.", tp(10f, grey))
+        val tw = (W - 2 * M - 3 * 8f) / 4f
+        fun tiles(vararg t: Triple<String, String, Boolean>) { t.forEachIndexed { n, (v, l, w) -> tile(M + n * (tw + 8f), tw, v, l, w) }; y += 54f }
+        tiles(Triple("${kpi.openIssues}", "Open issues", false), Triple("${kpi.overdueIssues}", "Overdue issues", kpi.overdueIssues > 0),
+            Triple("${kpi.openRfis}", "Open RFIs", false), Triple("${kpi.overdueRfis}", "Overdue RFIs", kpi.overdueRfis > 0))
+        tiles(Triple("${kpi.highRisks}", "High risks", kpi.highRisks > 0), Triple("${kpi.pendingChanges}", "Changes pending", false),
+            Triple(kpi.progressPercent?.let { "$it%" } ?: "-", "Avg milestone progress", false), Triple(kpi.inspectionCompliance?.let { "$it%" } ?: "-", "Inspection compliance", false))
+
+        if (milestones.isNotEmpty()) { heading("Progress"); milestones.forEach { bar(it.name, it.percent, if (it.plannedDate.isBlank()) "" else "due ${it.plannedDate}") } }
+
+        heading(if (weekly) "Site diary (last 7 days)" else "Daily site diary")
+        if (entries.isEmpty()) text("No diary entries in this period.", tp(10f, grey))
         for (e in entries) {
             ensure(60f)
             y += 6f
             c.drawText(e.date, M, y + 11f, tp(12f, dark, true))
-            val meta = listOfNotNull(e.weather.takeIf { it.isNotBlank() }?.let { "Weather: $it" }, "Manpower: ${e.manpower}").joinToString("   ")
+            val meta = listOfNotNull(e.weather.takeIf { it.isNotBlank() }?.let { "Weather: $it" }, "Workers: ${e.manpower}").joinToString("   ")
             c.drawText(meta, M + 90f, y + 11f, tp(9.5f, grey))
             y += 18f
             if (e.workDone.isNotBlank()) { text("Work done", tp(9f, grey, true), 1f); text(e.workDone, tp(10.5f)) }
@@ -138,25 +176,69 @@ class ReportBuilder(private val ctx: Context, private val dao: SiteDao) {
             y += 4f
         }
 
+        if (inspections.isNotEmpty()) {
+            heading("Inspections")
+            for ((i, items) in inspItems) {
+                ensure(40f)
+                val comp = KpiCalc.compliance(items)
+                c.drawText("${i.date}  ${i.pack}", M, y + 11f, tp(11f, dark, true))
+                c.drawText("Inspector: ${i.inspector.ifBlank { "-" }}   Compliance: ${comp?.let { "$it%" } ?: "n/a"}", M + 280f, y + 11f, tp(9f, grey))
+                y += 17f
+                items.filter { it.result == "Non-compliant" }.forEach { text("Non-compliant: ${it.text}" + if (it.note.isNotBlank()) " (${it.note})" else "", tp(9.5f, Color.rgb(185, 28, 28)), 1f) }
+                if (i.notes.isNotBlank()) text(i.notes, tp(9.5f), 1f)
+                val ph = dao.photosOnce("inspection", i.id)
+                if (ph.isNotEmpty()) photoGrid(ph)
+                y += 4f
+            }
+        }
+
         heading("Issues and punch list")
         if (issues.isEmpty()) text("No issues recorded.", tp(10f, grey))
         for (i in issues) {
             ensure(44f)
-            val status = if (i.open) "OPEN" else "CLOSED"
+            val late = i.open && KpiCalc.overdue(i.dueDate, today)
+            val status = if (i.open) (if (late) "OVERDUE" else "OPEN") else "CLOSED"
             c.drawText("[$status] ${i.priority}", M, y + 11f, tp(9.5f, if (i.open) Color.rgb(185, 28, 28) else Color.rgb(21, 128, 61), true))
             c.drawText(i.title.take(70), M + 110f, y + 11f, tp(11f, dark, true))
             y += 16f
-            if (i.location.isNotBlank()) text("Location: ${i.location}", tp(9.5f, grey), 1f)
+            val meta = listOfNotNull(i.location.takeIf { it.isNotBlank() }?.let { "Location: $it" }, i.responsible.takeIf { it.isNotBlank() }?.let { "Responsible: $it" }, i.dueDate.takeIf { it.isNotBlank() }?.let { "Due: $it" })
+            if (meta.isNotEmpty()) text(meta.joinToString("   "), tp(9.5f, grey), 1f)
             if (i.description.isNotBlank()) text(i.description, tp(10f), 2f)
             val ph = dao.photosOnce("issue", i.id)
             if (ph.isNotEmpty()) photoGrid(ph)
             y += 6f
         }
 
+        for (kind in listOf("RFI", "RISK", "CHANGE")) {
+            val list = pm.filter { it.kind == kind }
+            if (list.isEmpty()) continue
+            heading(PmKinds.titles.getValue(kind))
+            val hp = tp(8.5f, grey, true)
+            if (kind == "RISK") row(listOf("Ref" to 50f, "Title" to 200f, "Score" to 60f, "Status" to 70f, "Owner" to 135f), hp)
+            else row(listOf("Ref" to 55f, "Title" to 225f, "Status" to 75f, "Due" to 70f, "Owner" to 90f), hp)
+            for (p in list) {
+                val tpn = tp(9f)
+                if (kind == "RISK") {
+                    val sc = KpiCalc.riskScore(p.probability, p.impact)
+                    row(listOf(PmKinds.ref(kind, p.number) to 50f, p.title to 200f, "$sc ${KpiCalc.riskLevel(sc)}" to 60f, p.status to 70f, p.owner to 135f), tpn)
+                } else {
+                    row(listOf(PmKinds.ref(kind, p.number) to 55f, p.title to 225f, p.status to 75f, p.dueDate to 70f, p.owner to 90f), tpn)
+                }
+                if (p.response.isNotBlank()) text((if (kind == "RISK") "Mitigation: " else if (kind == "RFI") "Response: " else "Decision: ") + p.response, tp(8.5f, grey), 1f)
+                if (kind == "CHANGE" && (p.timeDays != 0 || p.costNote.isNotBlank())) text("Impact: ${p.timeDays} days, ${p.costNote.ifBlank { "cost not stated" }}", tp(8.5f, grey), 1f)
+            }
+        }
+
+        ensure(70f)
+        y += 24f
+        val line = Paint().apply { color = grey; strokeWidth = 0.7f }
+        c.drawLine(M, y + 24f, M + 200f, y + 24f, line); c.drawLine(W - M - 200f, y + 24f, W - M, y + 24f, line)
+        c.drawText("Prepared by", M, y + 36f, tp(8.5f, grey)); c.drawText("Reviewed by", W - M - 200f, y + 36f, tp(8.5f, grey))
+
         drawFooter(); doc.finishPage(page)
         val dir = File(ctx.filesDir, "reports").apply { mkdirs() }
         val safe = project.name.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        val out = File(dir, "${safe}_report_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.pdf")
+        val out = File(dir, "${safe}_${if (weekly) "weekly" else "full"}_report_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.pdf")
         out.outputStream().use { doc.writeTo(it) }
         doc.close()
         return out

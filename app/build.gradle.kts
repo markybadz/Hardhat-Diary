@@ -14,8 +14,8 @@ android {
         applicationId = "com.hardhatdiary.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1-pilot"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     buildTypes {
@@ -32,6 +32,8 @@ android {
     buildFeatures { compose = true }
 }
 
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
@@ -47,4 +49,5 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+    testImplementation("junit:junit:4.13.2")
 }
