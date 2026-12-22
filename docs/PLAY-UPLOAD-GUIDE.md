@@ -44,9 +44,9 @@ Paste the name and descriptions, upload `icon-512.png` and `feature-graphic-1024
 3. Production > **Create release**, choose the tested build, roll out.
 
 ## Every later update
-- Raise `versionCode` (now 7) and `versionName` in `app/build.gradle.kts`. Play rejects a repeated versionCode.
+- Raise `versionCode` (now 9) and `versionName` in `app/build.gradle.kts`. Play rejects a repeated versionCode.
 - Build a signed AAB with `./gradlew bundleRelease` (needs `keystore.properties` next to the project, never committed).
 - Google requires new apps and updates to target Android 16 (API 36) from 31 Aug 2026. The app already does.
 
 ## Before you call it production-ready (Deng's own plan)
-Still to check on a real phone: camera and GPS stamp, weather button, print, backup and restore, both themes. Android 12 to 16 were not tested (the emulator here only ran Android 11). That is why the first upload is **internal testing**, not production.
+Automated tests run on Android 12 to 16 emulators (database upgrades, backup and restore, PDF creation, main screens), and the optimised build is checked to launch. Still to check on a real phone: camera and GPS stamp, weather button, dictation, gallery pictures, print, backup and restore through the file picker, both themes. That is why the first upload is **internal testing**, not production.

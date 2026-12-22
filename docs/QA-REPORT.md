@@ -1,5 +1,10 @@
 # QA report: version 0.4.0 (Phases 1 to 6)
 
+## Update for 0.5.0: automated runs on GitHub
+The workflow `.github/workflows/android.yml` builds the app, runs unit tests and lint, and runs 20 device tests on Android 12, 13, 14, 15 and 16 emulators (database upgrades, database, backup and restore, report and minutes PDF, screen tap-through including rotation). It also launches the optimised build. All passed on 22 December 2026. The table below is the older 0.4.0 record; where it says an item never ran on a device or emulator, this update supersedes it for the areas listed here. Camera, GPS, weather, dictation, printing and file pickers are still NOT TESTED.
+
+---
+
 PASS = implemented and tested. PARTIAL = implemented, only partly verified. NOT TESTED = no verification run.
 **Nothing here has run on an Android device or emulator.** The build environment has no virtualisation, and Robolectric's runtime could not be downloaded (its host is blocked). JVM tests use a plain SQLite engine, not Android's.
 
