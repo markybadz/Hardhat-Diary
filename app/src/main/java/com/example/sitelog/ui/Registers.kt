@@ -62,9 +62,9 @@ fun DateField(label: String, value: String, allowClear: Boolean = true, onChange
         if (allowClear && value.isNotBlank()) TextButton(onClick = { onChange("") }) { Text("Clear") }
     }
     if (show) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = runCatching { fmt.parse(value.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) })?.time }.getOrNull())
+        val state = rememberDatePickerState(initialSelectedDateMillis = DateUtil.pickerMillis(value.ifBlank { DateUtil.localDate(System.currentTimeMillis()) }))
         DatePickerDialog(onDismissRequest = { show = false },
-            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { onChange(fmt.format(Date(it))) }; show = false }) { Text("OK") } },
+            confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { onChange(DateUtil.fromPickerMillis(it)) }; show = false }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { show = false }) { Text("Cancel") } }) { DatePicker(state) }
     }
 }
@@ -250,7 +250,7 @@ fun ColumnScope.InspectionScreen(vm: SiteViewModel, pid: Long, id: Long, close: 
                         }
                         if (item.result == "Non-compliant") {
                             OutlinedTextField(note, { note = it; vm.saveItem(item.copy(note = it)) }, label = { Text("Observation") }, modifier = Modifier.fillMaxWidth())
-                            TextButton(enabled = !raised, onClick = { raised = true; vm.raiseIssue(pid, item.copy(note = note), insp.pack) }) { Text(if (raised) "Issue raised" else "Raise issue from this item") }
+                            TextButton(enabled = !raised, onClick = { raised = true; vm.raiseIssue(pid, item.copy(note = note), insp.pack) }) { Text(if (raised) "On the issue list" else "Raise issue from this item") }
                         }
                     }
                 }

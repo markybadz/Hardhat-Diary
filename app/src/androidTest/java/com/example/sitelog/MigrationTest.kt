@@ -29,9 +29,9 @@ class MigrationTest {
         db.execSQL("INSERT INTO photos (id,projectId,ownerType,ownerId,path,caption,takenAt,lat,lng) VALUES (3,99,'issue',1,'/p/3.jpg','',1,NULL,NULL)")
     }
 
-    @Test fun v1ToV3KeepsValidDataAndDropsOnlyOrphans() {
+    @Test fun v1ToV4KeepsValidDataAndDropsOnlyOrphans() {
         helper.createDatabase("t1", 1).apply { seedV1(this); close() }
-        val db = helper.runMigrationsAndValidate("t1", 3, true, MIGRATION_1_2, MIGRATION_2_3)
+        val db = helper.runMigrationsAndValidate("t1", 4, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
         assertEquals(1, count(db, "projects")); assertEquals(1, count(db, "diary")); assertEquals(1, count(db, "issues"))
         assertEquals(1, count(db, "photos")) // the two orphan photo rows are gone
         db.query("SELECT units FROM projects WHERE id=1").use { it.moveToFirst(); assertEquals("Metric", it.getString(0)) }
@@ -50,7 +50,7 @@ class MigrationTest {
             execSQL("INSERT INTO inspection_items (id,inspectionId,sort,text,result,note) VALUES (2,555,0,'Orphan item','Compliant','')")
             close()
         }
-        val db = helper.runMigrationsAndValidate("t2", 3, true, MIGRATION_2_3)
+        val db = helper.runMigrationsAndValidate("t2", 4, true, MIGRATION_2_3, MIGRATION_3_4)
         assertEquals(1, count(db, "pm_items")); assertEquals(1, count(db, "milestones")); assertEquals(1, count(db, "inspections"))
         assertEquals(1, count(db, "inspection_items"))
         db.query("SELECT units FROM projects").use { it.moveToFirst(); assertEquals("Imperial", it.getString(0)) }

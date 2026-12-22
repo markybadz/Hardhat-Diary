@@ -66,3 +66,14 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_photos_ownerType_ownerId` ON `photos` (`ownerType`, `ownerId`)")
     }
 }
+
+/** 3 -> 4: photo evidence metadata (time zone, GPS accuracy, SHA-256, original file) and equipment on diary entries. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `diary` ADD COLUMN `equipment` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `photos` ADD COLUMN `tzId` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `photos` ADD COLUMN `accuracyM` REAL")
+        db.execSQL("ALTER TABLE `photos` ADD COLUMN `sha256` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `photos` ADD COLUMN `origPath` TEXT NOT NULL DEFAULT ''")
+    }
+}

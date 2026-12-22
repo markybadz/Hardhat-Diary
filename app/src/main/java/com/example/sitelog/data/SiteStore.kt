@@ -15,17 +15,17 @@ class SiteStore(val db: SiteDb) {
     }
 
     suspend fun deleteEntry(id: Long): List<File> = db.withTransaction {
-        val files = dao.photosOnce("entry", id).map { File(it.path) }
+        val files = dao.photosOnce("entry", id).flatMap { it.files() }
         dao.deletePhotosOf("entry", id); dao.deleteEntry(id); files
     }
 
     suspend fun deleteIssue(id: Long): List<File> = db.withTransaction {
-        val files = dao.photosOnce("issue", id).map { File(it.path) }
+        val files = dao.photosOnce("issue", id).flatMap { it.files() }
         dao.deletePhotosOf("issue", id); dao.deleteIssue(id); files
     }
 
     suspend fun deleteInspection(id: Long): List<File> = db.withTransaction {
-        val files = dao.photosOnce("inspection", id).map { File(it.path) }
+        val files = dao.photosOnce("inspection", id).flatMap { it.files() }
         dao.deletePhotosOf("inspection", id); dao.deleteInspection(id) // items cascade
         files
     }
@@ -45,7 +45,7 @@ class SiteStore(val db: SiteDb) {
     suspend fun removeOrphanPhotoRows(): List<File> = db.withTransaction {
         val orphans = dao.orphanPhotos()
         orphans.forEach { dao.deletePhoto(it.id) }
-        orphans.map { File(it.path) }
+        orphans.flatMap { it.files() }
     }
 
     /**
@@ -61,6 +61,9 @@ class SiteStore(val db: SiteDb) {
         return n
     }
 
+    /** Removes unreferenced old files from both photo folders (stamped copies and originals). */
+    suspend fun removeAllOrphanFiles(filesDir: File): Int = removeOrphanPhotoFiles(File(filesDir, "photos")) + removeOrphanPhotoFiles(File(filesDir, "photos_orig"))
+
     /** Referential check used by tests and the diagnostics screen: returns human-readable problems, empty if consistent. */
     fun integrityProblems(): List<String> {
         val out = mutableListOf<String>()
@@ -69,3 +72,6 @@ class SiteStore(val db: SiteDb) {
         return out
     }
 }
+
+/** Every file that belongs to this photo: the stamped copy and, if kept, the camera original. */
+fun Photo.files(): List<File> = listOfNotNull(File(path), origPath.takeIf { it.isNotBlank() }?.let { File(it) }).distinct()
