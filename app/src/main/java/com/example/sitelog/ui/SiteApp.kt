@@ -98,15 +98,21 @@ private val ScreenSaver = androidx.compose.runtime.saveable.Saver<Screen, String
     },
 )
 
+/** Text button for the coloured top bar: always drawn in the bar's own "on" colour so it stays readable in both themes. */
+@Composable
+fun BarButton(text: String, enabled: Boolean = true, onClick: () -> Unit) =
+    TextButton(onClick = onClick, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimary,
+        disabledContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.6f))) { Text(text) }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Bar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     TopAppBar(
         title = { Text(title, maxLines = 1) },
-        navigationIcon = { if (onBack != null) TextButton(onClick = onBack) { Text("Back") } },
+        navigationIcon = { if (onBack != null) BarButton("Back", onClick = onBack) },
         actions = actions,
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary, titleContentColor = androidx.compose.ui.graphics.Color.White,
-            navigationIconContentColor = androidx.compose.ui.graphics.Color.White, actionIconContentColor = androidx.compose.ui.graphics.Color.White),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.primary, titleContentColor = MaterialTheme.colorScheme.onPrimary,
+            navigationIconContentColor = MaterialTheme.colorScheme.onPrimary, actionIconContentColor = MaterialTheme.colorScheme.onPrimary),
     )
 }
 
@@ -121,7 +127,12 @@ fun ColumnScope.ProjectsScreen(vm: SiteViewModel, open: (Long) -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { working = true; vm.inspectBackup(uri) { r -> working = false; r.onSuccess { pending = it }.onFailure { message = it.message ?: "Could not read this file." } } }
     }
-    Bar("Projects", actions = { TextButton(enabled = !working, onClick = { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }) { Text(if (working) "Checking..." else "Restore", color = androidx.compose.ui.graphics.Color.White) } })
+    var themeDialog by remember { mutableStateOf(false) }
+    if (themeDialog) ThemeDialog { themeDialog = false }
+    Bar("Projects", actions = {
+        BarButton("Theme") { themeDialog = true }
+        BarButton(if (working) "Checking..." else "Restore", enabled = !working) { picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }
+    })
     pending?.let { (zip, v) ->
         val m = v.manifest
         AlertDialog(
@@ -188,8 +199,8 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
     val tabs = listOf("Overview", "Diary", "Inspect", "Issues", "RFIs", "Risks", "Changes", "Progress", "Report")
 
     Bar(project?.name ?: "", onBack, actions = {
-        TextButton(onClick = { editProject = true }) { Text("Edit", color = androidx.compose.ui.graphics.Color.White) }
-        TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = androidx.compose.ui.graphics.Color.White) }
+        BarButton("Edit") { editProject = true }
+        BarButton("Delete") { confirmDelete = true }
     })
     ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
         tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
@@ -243,7 +254,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
                             Column(Modifier.padding(14.dp)) {
                                 Text(i.title.ifBlank { "(untitled)" }, fontWeight = FontWeight.Bold)
                                 Text((if (late) "OVERDUE" else if (i.open) "OPEN" else "CLOSED") + "  |  ${i.priority}" + (if (i.location.isNotBlank()) "  |  ${i.location}" else "") + (if (i.dueDate.isNotBlank()) "  |  due ${i.dueDate}" else ""),
-                                    style = MaterialTheme.typography.bodySmall, color = if (late) androidx.compose.ui.graphics.Color(0xFFB91C1C) else androidx.compose.ui.graphics.Color.Unspecified)
+                                    style = MaterialTheme.typography.bodySmall, color = if (late) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified)
                             }
                         }
                     }

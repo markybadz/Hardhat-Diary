@@ -5,7 +5,7 @@ Offline Android site diary for any construction project: daily diary with date a
 Stack: Kotlin, Jetpack Compose, Room. minSdk 26, targetSdk 36.
 
 ## Download the test APK (Android)
-**[Download HardhatDiary-0.4.0-test.apk](https://github.com/markybadz/Hardhat-Diary/raw/main/release/HardhatDiary-0.4.0-test.apk)**
+**[Download HardhatDiary-0.4.1-test.apk](https://github.com/markybadz/Hardhat-Diary/raw/main/release/HardhatDiary-0.4.1-test.apk)**
 Open the link on your phone, tap the downloaded file and allow "install unknown apps" when asked. It is a debug-signed test build (not the Play Store build) signed with the same key as the earlier test APKs, so it installs over them and keeps your entries. Not yet tested on a real phone: camera, GPS, print dialog and file pickers. Please report anything that breaks.
 
 ## Build

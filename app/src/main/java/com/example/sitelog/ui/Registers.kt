@@ -19,7 +19,6 @@ import com.example.sitelog.data.*
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val Red = Color(0xFFB91C1C)
 
 enum class SaveState(val label: String) { Saved("All changes saved"), Unsaved("Unsaved changes..."), Saving("Saving...") }
 
@@ -40,7 +39,7 @@ fun rememberAutoSave(vararg keys: Any?, save: () -> kotlinx.coroutines.Job): Sta
 }
 
 @Composable
-fun SaveStatus(state: SaveState) = Text(state.label, style = MaterialTheme.typography.bodySmall, color = if (state == SaveState.Saved) Color(0xFF15803D) else Color(0xFFB45309))
+fun SaveStatus(state: SaveState) = Text(state.label, style = MaterialTheme.typography.bodySmall, color = if (state == SaveState.Saved) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
 
 @Composable
 fun UnitsChips(value: String, onChange: (String) -> Unit) {
@@ -71,9 +70,11 @@ fun DateField(label: String, value: String, allowClear: Boolean = true, onChange
 
 @Composable
 private fun Kpi(label: String, value: String, warn: Boolean = false, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = if (warn) Color(0xFFFEE2E2) else Color(0xFFFEF3C7))) {
+    val cs = MaterialTheme.colorScheme
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = if (warn) cs.errorContainer else cs.secondaryContainer,
+        contentColor = if (warn) cs.onErrorContainer else cs.onSecondaryContainer)) {
         Column(Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = if (warn) Red else Color.Unspecified)
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -124,7 +125,7 @@ fun androidx.compose.foundation.layout.BoxScope.PmList(vm: SiteViewModel, pid: L
                         if (p.dueDate.isNotBlank()) add("due ${p.dueDate}")
                         if (p.owner.isNotBlank()) add(p.owner)
                     }.joinToString("  |  ")
-                    Text(meta, style = MaterialTheme.typography.bodySmall, color = if (late || (kind == "RISK" && score >= 15 && p.status != "Closed")) Red else Color.Unspecified)
+                    Text(meta, style = MaterialTheme.typography.bodySmall, color = if (late || (kind == "RISK" && score >= 15 && p.status != "Closed")) MaterialTheme.colorScheme.error else Color.Unspecified)
                 }
             }
         }
@@ -164,7 +165,7 @@ fun ColumnScope.PmScreen(vm: SiteViewModel, pid: Long, id: Long, close: () -> Un
             Text("Impact (1 low to 5 high)")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { (1..5).forEach { FilterChip(selected = imp == it, onClick = { imp = it }, label = { Text("$it") }) } }
             val sc = KpiCalc.riskScore(prob, imp)
-            Text("Score $sc: ${KpiCalc.riskLevel(sc)}", fontWeight = FontWeight.Bold, color = if (sc >= 15) Red else Color.Unspecified)
+            Text("Score $sc: ${KpiCalc.riskLevel(sc)}", fontWeight = FontWeight.Bold, color = if (sc >= 15) MaterialTheme.colorScheme.error else Color.Unspecified)
         }
         if (kind == "CHANGE") {
             OutlinedTextField(days, { days = it.filter { c -> c.isDigit() || c == '-' }.take(5) }, label = { Text("Time impact (days)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
