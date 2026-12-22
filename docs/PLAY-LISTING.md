@@ -49,7 +49,7 @@ Weather data: MET Norway (CC BY 4.0).
 ```
 
 **Category:** Business. **Tags:** pick 2 to 5 that Play offers (for example Business, Productivity).
-**Contact email:** YOU DECIDE (shown publicly on the store page). **Website:** optional.
+**Contact email:** `mark.badiola.photos@gmail.com` (shown publicly on the store page; you chose it). **Website:** optional.
 **Privacy policy URL:** `https://markybadz.github.io/Hardhat-Diary/privacy.html` (works after you turn on GitHub Pages, see the upload guide).
 
 ## Graphics (in `docs/play-assets/`)
