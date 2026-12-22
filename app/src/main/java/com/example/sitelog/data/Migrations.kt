@@ -19,3 +19,11 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_inspection_items_inspectionId` ON `inspection_items` (`inspectionId`)")
     }
 }
+
+/** 2 -> 3 adds voice recordings. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `recordings` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, `title` TEXT NOT NULL, `path` TEXT NOT NULL, `durationMs` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `transcript` TEXT NOT NULL, `language` TEXT NOT NULL, `status` TEXT NOT NULL, `model` TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_recordings_projectId` ON `recordings` (`projectId`)")
+    }
+}

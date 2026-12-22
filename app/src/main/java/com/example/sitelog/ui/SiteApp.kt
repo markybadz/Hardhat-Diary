@@ -280,15 +280,17 @@ fun ColumnScope.EntryScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     val e = loaded
     Bar("Diary entry", onBack = null, actions = {})
     if (e == null) return
-    var date by remember { mutableStateOf(e.date) }
-    var weather by remember { mutableStateOf(e.weather) }
-    var manpower by remember { mutableStateOf(if (e.manpower == 0) "" else e.manpower.toString()) }
-    var work by remember { mutableStateOf(e.workDone) }
-    var notes by remember { mutableStateOf(e.notes) }
+    var date by rememberSaveable { mutableStateOf(e.date) }
+    var weather by rememberSaveable { mutableStateOf(e.weather) }
+    var manpower by rememberSaveable { mutableStateOf(if (e.manpower == 0) "" else e.manpower.toString()) }
+    var work by rememberSaveable { mutableStateOf(e.workDone) }
+    var notes by rememberSaveable { mutableStateOf(e.notes) }
     val photos by vm.dao.photos("entry", id).collectAsStateWithLifecycle(emptyList())
     fun current() = e.copy(date = date.trim(), weather = weather.trim(), manpower = manpower.toIntOrNull() ?: 0, workDone = work.trim(), notes = notes.trim())
     // Autosave when leaving.
     DisposableEffect(Unit) { onDispose { vm.saveEntry(current()) } }
+    // Autosave shortly after each change so nothing is lost if Android kills the app.
+    LaunchedEffect(date, weather, manpower, work, notes) { kotlinx.coroutines.delay(600); vm.saveEntry(current()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DateField("Date", date, allowClear = false) { date = it }
@@ -315,15 +317,17 @@ fun ColumnScope.IssueScreen(vm: SiteViewModel, pid: Long, id: Long, close: () ->
     val i = loaded
     Bar("Issue")
     if (i == null) return
-    var title by remember { mutableStateOf(i.title) }
-    var desc by remember { mutableStateOf(i.description) }
-    var loc by remember { mutableStateOf(i.location) }
-    var prio by remember { mutableStateOf(i.priority) }
-    var open by remember { mutableStateOf(i.open) }
-    var due by remember { mutableStateOf(i.dueDate) }
-    var resp by remember { mutableStateOf(i.responsible) }
+    var title by rememberSaveable { mutableStateOf(i.title) }
+    var desc by rememberSaveable { mutableStateOf(i.description) }
+    var loc by rememberSaveable { mutableStateOf(i.location) }
+    var prio by rememberSaveable { mutableStateOf(i.priority) }
+    var open by rememberSaveable { mutableStateOf(i.open) }
+    var due by rememberSaveable { mutableStateOf(i.dueDate) }
+    var resp by rememberSaveable { mutableStateOf(i.responsible) }
     val photos by vm.dao.photos("issue", id).collectAsStateWithLifecycle(emptyList())
-    DisposableEffect(Unit) { onDispose { vm.saveIssue(i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open, dueDate = due, responsible = resp)) } }
+    fun issueNow() = i.copy(title = title.trim(), description = desc.trim(), location = loc.trim(), priority = prio, open = open, dueDate = due, responsible = resp)
+    DisposableEffect(Unit) { onDispose { vm.saveIssue(issueNow()) } }
+    LaunchedEffect(title, desc, loc, prio, open, due, resp) { kotlinx.coroutines.delay(600); vm.saveIssue(issueNow()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())

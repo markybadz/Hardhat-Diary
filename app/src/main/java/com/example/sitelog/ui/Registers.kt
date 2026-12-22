@@ -41,7 +41,7 @@ fun DateField(label: String, value: String, allowClear: Boolean = true, onChange
         if (allowClear && value.isNotBlank()) TextButton(onClick = { onChange("") }) { Text("Clear") }
     }
     if (show) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = runCatching { fmt.parse(value)?.time }.getOrNull() ?: System.currentTimeMillis())
+        val state = rememberDatePickerState(initialSelectedDateMillis = runCatching { fmt.parse(value.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) })?.time }.getOrNull())
         DatePickerDialog(onDismissRequest = { show = false },
             confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { onChange(fmt.format(Date(it))) }; show = false }) { Text("OK") } },
             dismissButton = { TextButton(onClick = { show = false }) { Text("Cancel") } }) { DatePicker(state) }
@@ -118,14 +118,14 @@ fun ColumnScope.PmScreen(vm: SiteViewModel, pid: Long, id: Long, close: () -> Un
     Bar(p?.let { PmKinds.ref(it.kind, it.number) } ?: "")
     if (p == null) return
     val kind = p.kind
-    var title by remember { mutableStateOf(p.title) }; var desc by remember { mutableStateOf(p.description) }
-    var status by remember { mutableStateOf(p.status) }; var owner by remember { mutableStateOf(p.owner) }
-    var due by remember { mutableStateOf(p.dueDate) }; var prob by remember { mutableIntStateOf(p.probability) }
-    var imp by remember { mutableIntStateOf(p.impact) }; var resp by remember { mutableStateOf(p.response) }
-    var days by remember { mutableStateOf(if (p.timeDays == 0) "" else p.timeDays.toString()) }; var cost by remember { mutableStateOf(p.costNote) }
-    DisposableEffect(Unit) {
-        onDispose { vm.savePm(p.copy(title = title.trim(), description = desc.trim(), status = status, owner = owner.trim(), dueDate = due, probability = prob, impact = imp, response = resp.trim(), timeDays = days.toIntOrNull() ?: 0, costNote = cost.trim())) }
-    }
+    var title by rememberSaveable { mutableStateOf(p.title) }; var desc by rememberSaveable { mutableStateOf(p.description) }
+    var status by rememberSaveable { mutableStateOf(p.status) }; var owner by rememberSaveable { mutableStateOf(p.owner) }
+    var due by rememberSaveable { mutableStateOf(p.dueDate) }; var prob by rememberSaveable { mutableIntStateOf(p.probability) }
+    var imp by rememberSaveable { mutableIntStateOf(p.impact) }; var resp by rememberSaveable { mutableStateOf(p.response) }
+    var days by rememberSaveable { mutableStateOf(if (p.timeDays == 0) "" else p.timeDays.toString()) }; var cost by rememberSaveable { mutableStateOf(p.costNote) }
+    fun pmNow() = p.copy(title = title.trim(), description = desc.trim(), status = status, owner = owner.trim(), dueDate = due, probability = prob, impact = imp, response = resp.trim(), timeDays = days.toIntOrNull() ?: 0, costNote = cost.trim())
+    DisposableEffect(Unit) { onDispose { vm.savePm(pmNow()) } }
+    LaunchedEffect(title, desc, status, owner, due, prob, imp, resp, days, cost) { kotlinx.coroutines.delay(600); vm.savePm(pmNow()) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -204,8 +204,9 @@ fun ColumnScope.InspectionScreen(vm: SiteViewModel, pid: Long, id: Long, close: 
     if (insp == null) return
     val items by vm.dao.items(id).collectAsStateWithLifecycle(emptyList())
     val photos by vm.dao.photos("inspection", id).collectAsStateWithLifecycle(emptyList())
-    var date by remember { mutableStateOf(insp.date) }; var who by remember { mutableStateOf(insp.inspector) }; var notes by remember { mutableStateOf(insp.notes) }
+    var date by rememberSaveable { mutableStateOf(insp.date) }; var who by rememberSaveable { mutableStateOf(insp.inspector) }; var notes by rememberSaveable { mutableStateOf(insp.notes) }
     DisposableEffect(Unit) { onDispose { vm.saveInspection(insp.copy(date = date, inspector = who.trim(), notes = notes.trim())) } }
+    LaunchedEffect(date, who, notes) { kotlinx.coroutines.delay(600); vm.saveInspection(insp.copy(date = date, inspector = who.trim(), notes = notes.trim())) }
     var confirm by remember { mutableStateOf(false) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(insp.pack, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

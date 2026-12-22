@@ -108,6 +108,21 @@ data class Photo(
     val lng: Double? = null,
 )
 
+/** A voice recording (16 kHz mono WAV in app storage) and its on-device transcript. status: Recorded, Transcribing, Done, Failed. */
+@Entity(tableName = "recordings", indices = [Index("projectId")])
+data class Recording(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val title: String = "",
+    val path: String,
+    val durationMs: Long = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val transcript: String = "",
+    val language: String = "",
+    val status: String = "Recorded",
+    val model: String = "",
+)
+
 @Dao
 interface SiteDao {
     @Query("SELECT * FROM projects ORDER BY createdAt DESC") fun projects(): Flow<List<Project>>
@@ -164,6 +179,24 @@ interface SiteDao {
     @Query("SELECT ii.* FROM inspection_items ii JOIN inspections i ON i.id = ii.inspectionId WHERE i.projectId = :pid") suspend fun allItemsOnce(pid: Long): List<InspectionItem>
     @Query("DELETE FROM inspection_items WHERE inspectionId = :id") suspend fun deleteItemsOf(id: Long)
 
+    @Query("SELECT * FROM recordings WHERE projectId = :pid ORDER BY createdAt DESC") fun recordings(pid: Long): Flow<List<Recording>>
+    @Query("SELECT * FROM recordings WHERE projectId = :pid ORDER BY createdAt ASC") suspend fun recordingsOnce(pid: Long): List<Recording>
+    @Query("SELECT * FROM recordings WHERE id = :id") suspend fun recording(id: Long): Recording?
+    @Insert suspend fun insert(r: Recording): Long
+    @Update suspend fun update(r: Recording)
+    @Query("DELETE FROM recordings WHERE id = :id") suspend fun deleteRecording(id: Long)
+    @Query("UPDATE recordings SET status = 'Failed' WHERE status = 'Transcribing'") suspend fun failStuckTranscriptions()
+
+    // Bulk deletes used inside one transaction when a project is removed.
+    @Query("DELETE FROM diary WHERE projectId = :pid") suspend fun deleteDiaryOf(pid: Long)
+    @Query("DELETE FROM issues WHERE projectId = :pid") suspend fun deleteIssuesOf(pid: Long)
+    @Query("DELETE FROM pm_items WHERE projectId = :pid") suspend fun deletePmOf(pid: Long)
+    @Query("DELETE FROM milestones WHERE projectId = :pid") suspend fun deleteMilestonesOf(pid: Long)
+    @Query("DELETE FROM inspection_items WHERE inspectionId IN (SELECT id FROM inspections WHERE projectId = :pid)") suspend fun deleteInspectionItemsOfProject(pid: Long)
+    @Query("DELETE FROM inspections WHERE projectId = :pid") suspend fun deleteInspectionsOf(pid: Long)
+    @Query("DELETE FROM photos WHERE projectId = :pid") suspend fun deletePhotosOfProject(pid: Long)
+    @Query("DELETE FROM recordings WHERE projectId = :pid") suspend fun deleteRecordingsOf(pid: Long)
+
     @Query("SELECT * FROM photos WHERE projectId = :pid ORDER BY takenAt") suspend fun allPhotos(pid: Long): List<Photo>
     @Insert suspend fun insert(p: Photo): Long
     @Update suspend fun update(p: Photo)
@@ -173,7 +206,7 @@ interface SiteDao {
 
 data class PhotoCount(val ownerId: Long, val n: Int)
 
-@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class], version = 2, exportSchema = true)
+@Database(entities = [Project::class, DiaryEntry::class, Issue::class, Photo::class, PmItem::class, Milestone::class, Inspection::class, InspectionItem::class, Recording::class], version = 3, exportSchema = true)
 abstract class SiteDb : RoomDatabase() {
     abstract fun dao(): SiteDao
 }
