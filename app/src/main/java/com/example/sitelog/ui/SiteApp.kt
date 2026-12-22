@@ -296,6 +296,7 @@ fun ColumnScope.HomeScreen(vm: SiteViewModel, pid: Long, onBack: () -> Unit, ope
                     else -> openPm(row.id)
                 }
             }
+            12 -> AudioTab(vm, pid)
             else -> Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("PDF site report", style = MaterialTheme.typography.titleMedium)
                 Text("Cover with key figures, progress bars, diary and inspection photos with their dates, issues with any 5 Whys and fishbone analysis, the RFI, risk and change registers, and the RACI matrix. ${entries.size} diary entries, ${issues.size} issues.")
