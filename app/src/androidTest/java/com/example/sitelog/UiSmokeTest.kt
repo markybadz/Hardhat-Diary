@@ -1,6 +1,8 @@
 package com.example.sitelog
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,8 +20,11 @@ class UiSmokeTest {
         try {
             ui.waitUntil(20_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
         } catch (e: ComposeTimeoutException) {
-            val seen = ui.onAllNodes(isRoot()).fetchSemanticsNodes().indices.joinToString { ui.onAllNodes(isRoot())[it].printToString().take(900) }
-            throw AssertionError("Waited for \"$text\". On screen: $seen")
+            val seen = ui.onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { n ->
+                val words = n.config.getOrNull(SemanticsProperties.EditableText)?.text ?: n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text }
+                words?.let { if (SemanticsProperties.Disabled in n.config) "$it (disabled)" else it }
+            }
+            throw AssertionError("Waited for \"$text\". Texts on screen: ${seen.joinToString(" | ").take(1200)}")
         }
     }
     // Clicks through semantics: a touch aimed at screen coordinates can miss while the keyboard is still closing.
