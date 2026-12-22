@@ -59,3 +59,7 @@ PASS = implemented and tested. PARTIAL = implemented, only partly verified. NOT 
 - Found and fixed: a corrupt ZIP entry threw a raw `ZipException` from backup validation instead of the clear "corrupted" message (data was never touched).
 - Found and fixed: the first diary entry's text could be separated from its photos, and the section heading left alone at the foot of a page.
 - Still NOT TESTED: camera, GPS, rotation, print dialog, file pickers, R8 release build, Android 12 to 16, physical device.
+
+## 0.4.2 (Play package) status
+- PASS: debug build, 35 JVM unit tests (adds parsing of the weather response), `lintRelease` 0 errors, release AAB signed with the upload key, no debuggable flag, R8 mapping file included.
+- NOT TESTED: the weather button on any device (needs GPS and internet), the new launcher icon on a device, light and dark themes on all screens, Android 12 to 16, physical phone.
